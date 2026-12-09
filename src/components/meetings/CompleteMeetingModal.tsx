@@ -23,6 +23,17 @@ export function CompleteMeetingModal() {
     }
   }, [completionTarget]);
 
+  useEffect(() => {
+    if (!completionTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        closeCompleteModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [completionTarget, busy, closeCompleteModal]);
+
   if (!completionTarget) return null;
 
   const handleComplete = async (scheduleFollowUp: boolean) => {

@@ -9,6 +9,7 @@ import {
   Database,
   Download,
   Globe,
+  Info,
   KeyRound,
   Link2,
   LogOut,
@@ -961,6 +962,45 @@ export function SettingsPage() {
             </pre>
           )}
         </div>
+      </section>
+
+      {/* About PrimeMeet — KOASTA Technologies */}
+      <section aria-labelledby="settings-about-title" className="rounded-xl border border-slate-200 bg-white p-6">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-4">
+          <Info className="h-4 w-4 text-slate-500" />
+          <h3 id="settings-about-title" className="font-display text-base font-semibold text-slate-900">
+            About PrimeMeet
+          </h3>
+        </div>
+
+        <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Product Name</dt>
+            <dd className="mt-1 font-display font-semibold text-slate-900">PrimeMeet</dd>
+          </div>
+
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Developer</dt>
+            <dd className="mt-1 font-medium text-slate-900">KOASTA Technologies</dd>
+          </div>
+
+          <div className="sm:col-span-2">
+            <dt className="text-xs font-medium text-slate-500">Description</dt>
+            <dd className="mt-1 leading-relaxed text-slate-700">
+              A personal meeting calendar and management application designed to simplify meeting scheduling, organization and reminders.
+            </dd>
+          </div>
+
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Product Attribution</dt>
+            <dd className="mt-1 text-slate-700">A product of KOASTA Technologies.</dd>
+          </div>
+
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Version</dt>
+            <dd className="mt-1 font-mono text-xs font-medium text-slate-900 tabular-nums">1.0.0</dd>
+          </div>
+        </dl>
       </section>
 
       <ConfirmDialog

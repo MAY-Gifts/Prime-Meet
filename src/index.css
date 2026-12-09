@@ -7,14 +7,33 @@
 }
 
 @layer base {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href] {
+    cursor: pointer;
+  }
+
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid rgba(15, 23, 42, 0.28);
+    outline-offset: 2px;
   }
 
   .tabular-nums {
@@ -22,21 +41,36 @@
   }
 }
 
-/* FullCalendar Notion Calendar / Linear Styling Overrides */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* FullCalendar Refined SaaS Styling Overrides */
 .pm-calendar-wrapper .fc {
   --fc-border-color: #e2e8f0;
   --fc-page-bg-color: #ffffff;
   --fc-neutral-bg-color: #f8fafc;
-  --fc-today-bg-color: rgba(79, 70, 229, 0.04);
+  --fc-today-bg-color: rgba(79, 70, 229, 0.045);
   --fc-now-indicator-color: #4f46e5;
   --fc-event-border-color: transparent;
   font-family: var(--font-sans);
   font-size: 13px;
 }
 
+.pm-calendar-wrapper .fc .fc-scrollgrid {
+  border-radius: 10px;
+  overflow: hidden;
+  border-color: #e2e8f0;
+}
+
 .pm-calendar-wrapper .fc .fc-col-header-cell {
   background-color: #f8fafc;
-  padding: 10px 0;
+  padding: 10px 4px;
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
@@ -44,26 +78,44 @@
   letter-spacing: 0.01em;
 }
 
+.pm-calendar-wrapper .fc .fc-daygrid-day-top {
+  padding: 2px 4px 0;
+}
+
 .pm-calendar-wrapper .fc .fc-daygrid-day-number {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
   color: #475569;
-  padding: 6px 8px;
+  padding: 4px 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .pm-calendar-wrapper .fc .fc-day-today .fc-daygrid-day-number {
   background-color: #0f172a;
   color: #ffffff;
   border-radius: 6px;
-  margin: 4px 6px 2px;
+  margin: 2px 4px;
   padding: 2px 7px;
+  font-weight: 600;
+}
+
+.pm-calendar-wrapper .fc .fc-daygrid-more-link {
+  font-size: 11px;
+  font-weight: 600;
+  color: #4f46e5;
+  padding: 1px 4px;
 }
 
 .pm-calendar-wrapper .fc .fc-timegrid-slot-label-cushion {
   font-family: var(--font-mono);
   font-size: 11px;
   color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-calendar-wrapper .fc .fc-timegrid-slot {
+  height: 2.5rem;
 }
 
 .pm-calendar-wrapper .fc .fc-event {
@@ -78,6 +130,7 @@
 
 .pm-calendar-wrapper .fc .fc-event:hover {
   opacity: 0.92;
+  transform: translateY(-0.5px);
 }
 
 .pm-calendar-wrapper .fc .pm-event-cancelled {
@@ -86,14 +139,34 @@
 }
 
 .pm-calendar-wrapper .fc .pm-event-completed {
-  opacity: 0.78;
+  opacity: 0.8;
 }
 
-.pm-calendar-wrapper .fc .fc-timegrid-axis-frame,
-.pm-calendar-wrapper .fc .fc-scrollgrid {
+.pm-calendar-wrapper .fc .fc-timegrid-axis-frame {
   border-color: #e2e8f0;
 }
 
 .pm-calendar-wrapper .fc .fc-highlight {
   background-color: rgba(79, 70, 229, 0.08);
+}
+
+@media (max-width: 640px) {
+  .pm-calendar-wrapper .fc {
+    font-size: 12px;
+  }
+
+  .pm-calendar-wrapper .fc .fc-col-header-cell {
+    padding: 8px 2px;
+    font-size: 11px;
+  }
+
+  .pm-calendar-wrapper .fc .fc-daygrid-day-number {
+    font-size: 11px;
+    padding: 3px 4px;
+  }
+
+  .pm-calendar-wrapper .fc .fc-event {
+    font-size: 11px;
+    padding: 1px 4px;
+  }
 }

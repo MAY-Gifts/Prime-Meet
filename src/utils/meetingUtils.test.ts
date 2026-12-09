@@ -7,6 +7,7 @@ import {
   computeDashboardMetrics,
   computeEndTimeFromDuration,
   computeReminderTriggerTime,
+  computeWeeklyBreakdown,
   exportMeetingsToJson,
   filterMeetings,
   formatDuration,
@@ -267,6 +268,29 @@ test('sanitizeAvatarUrl allows raster data URLs, HTTPS URLs, and bundled assets 
   );
   assert.equal(sanitizeAvatarUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeAvatarUrl(''), null);
+});
+
+test('computeWeeklyBreakdown aggregates active week scheduled, completed, and category totals', () => {
+  // Reference: Wednesday Dec 9, 2026 (week is Mon Dec 7 - Sun Dec 13)
+  const now = new Date(2026, 11, 9, 10, 0, 0);
+  const meetings: Meeting[] = [
+    makeMeeting({ id: 'w1', date: '2026-12-07', category: 'Discovery', status: 'Completed' }),
+    makeMeeting({ id: 'w2', date: '2026-12-09', category: 'Discovery', status: 'Scheduled' }),
+    makeMeeting({ id: 'w3', date: '2026-12-10', category: 'Product Demonstration', status: 'Scheduled' }),
+    makeMeeting({ id: 'w4', date: '2026-12-11', category: 'POC Review', status: 'Cancelled' }),
+    makeMeeting({ id: 'w5', date: '2026-12-15', category: 'Follow-up', status: 'Scheduled' }),
+  ];
+
+  const weekly = computeWeeklyBreakdown(meetings, now);
+  assert.equal(weekly.weekStart, '2026-12-07');
+  assert.equal(weekly.weekEnd, '2026-12-13');
+  assert.equal(weekly.totalActive, 3);
+  assert.equal(weekly.scheduledCount, 2);
+  assert.equal(weekly.completedCount, 1);
+  assert.deepEqual(weekly.topCategories, [
+    { category: 'Discovery', count: 2 },
+    { category: 'Product Demonstration', count: 1 },
+  ]);
 });
 
 

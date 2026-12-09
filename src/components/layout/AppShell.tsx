@@ -119,31 +119,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <nav aria-label="Primary navigation" className="space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={() => setMobileNavOpen(false)}
-                title={collapsed && !isMobile ? item.label : undefined}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                    collapsed && !isMobile ? 'justify-center px-2' : ''
-                  } ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {(!collapsed || isMobile) && <span>{item.label}</span>}
-              </NavLink>
-            );
-          })}
-        </nav>
+        <div className="p-3">
+          {(!collapsed || isMobile) && (
+            <p className="mb-1.5 px-3 text-[11px] font-medium text-slate-400">
+              Workspace
+            </p>
+          )}
+          <nav aria-label="Primary navigation" className="space-y-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileNavOpen(false)}
+                  title={collapsed && !isMobile ? item.label : undefined}
+                  className={({ isActive }) =>
+                    `flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                      collapsed && !isMobile ? 'justify-center px-2' : ''
+                    } ${
+                      isActive
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                    }`
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {(!collapsed || isMobile) && <span>{item.label}</span>}
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
       <div className="border-t border-slate-200 p-3">
@@ -181,13 +188,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={handleSignOut}
           title={collapsed && !isMobile ? 'Sign out' : undefined}
-          className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 ${
+          className={`mt-1 flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 ${
             collapsed && !isMobile ? 'justify-center px-2' : ''
           }`}
         >
           <LogOut className="h-4 w-4 shrink-0" />
           {(!collapsed || isMobile) && <span>Sign out</span>}
         </button>
+
+        {(!collapsed || isMobile) && (
+          <div className="mt-3 border-t border-slate-100 px-2 pt-3">
+            <p className="font-display text-[11px] font-semibold tracking-wide text-slate-500">
+              KOASTA TECHNOLOGIES
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              A product of KOASTA Technologies.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -316,6 +334,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
+
+        <footer className="border-t border-slate-200/80 bg-white/60 px-4 py-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-6xl flex-col gap-1 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+            <p>PrimeMeet · A product of KOASTA Technologies.</p>
+            <p>© 2026 KOASTA Technologies. All rights reserved.</p>
+          </div>
+        </footer>
       </div>
     </div>
   );

@@ -138,6 +138,51 @@ export function computeDashboardMetrics(meetings: Meeting[], now: Date = new Dat
   };
 }
 
+export interface WeeklyBreakdown {
+  weekStart: string;
+  weekEnd: string;
+  totalActive: number;
+  scheduledCount: number;
+  completedCount: number;
+  topCategories: Array<{ category: MeetingCategory; count: number }>;
+}
+
+export function computeWeeklyBreakdown(
+  meetings: Meeting[],
+  now: Date = new Date()
+): WeeklyBreakdown {
+  const { start: weekStart, end: weekEnd } = getWeekBounds(now);
+  const weekMeetings = meetings.filter(
+    (m) => m.date >= weekStart && m.date <= weekEnd && m.status !== 'Cancelled'
+  );
+
+  let scheduledCount = 0;
+  let completedCount = 0;
+  const counts = new Map<MeetingCategory, number>();
+
+  for (const m of weekMeetings) {
+    if (m.status === 'Completed') {
+      completedCount += 1;
+    } else if (m.status === 'Scheduled') {
+      scheduledCount += 1;
+    }
+    counts.set(m.category, (counts.get(m.category) ?? 0) + 1);
+  }
+
+  const topCategories = Array.from(counts.entries())
+    .map(([category, count]) => ({ category, count }))
+    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+
+  return {
+    weekStart,
+    weekEnd,
+    totalActive: weekMeetings.length,
+    scheduledCount,
+    completedCount,
+    topCategories,
+  };
+}
+
 export function filterMeetings(meetings: Meeting[], filters: MeetingFilters): Meeting[] {
   const query = filters.search.trim().toLowerCase();
   return sortMeetingsChronologically(meetings).filter((meeting) => {

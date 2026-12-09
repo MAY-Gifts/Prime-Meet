@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Bell,
@@ -58,6 +58,17 @@ export function MeetingDetailDrawer() {
     if (!selectedMeeting) return [];
     return getClientHistory(meetings, selectedMeeting.clientCompany, selectedMeeting.id);
   }, [meetings, selectedMeeting]);
+
+  useEffect(() => {
+    if (!selectedMeeting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmDeleteOpen && !busy) {
+        setSelectedMeeting(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedMeeting, confirmDeleteOpen, busy, setSelectedMeeting]);
 
   if (!selectedMeeting) return null;
 
@@ -157,15 +168,24 @@ export function MeetingDetailDrawer() {
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
-                  className={
+                  className={`inline-flex items-center gap-1 font-medium ${
                     selectedMeeting.status === 'Completed'
-                      ? 'font-medium text-emerald-700'
+                      ? 'text-emerald-700'
                       : selectedMeeting.status === 'Cancelled'
-                        ? 'font-medium text-slate-500'
-                        : 'font-medium text-indigo-700'
-                  }
+                        ? 'text-slate-500'
+                        : 'text-indigo-700'
+                  }`}
                 >
-                  {selectedMeeting.status}
+                  {selectedMeeting.status === 'Completed' && (
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {selectedMeeting.status === 'Cancelled' && (
+                    <Ban className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {selectedMeeting.status === 'Scheduled' && (
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>{selectedMeeting.status}</span>
                 </span>
               </div>
               <h2
@@ -331,20 +351,18 @@ export function MeetingDetailDrawer() {
 
             {/* Agenda */}
             <div>
-              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Agenda
-              </h3>
-              <div className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+              <h3 className="font-display text-xs font-semibold text-slate-700">Agenda</h3>
+              <div className="mt-2 whitespace-pre-line rounded-lg bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">
                 {selectedMeeting.agenda || 'No agenda recorded yet.'}
               </div>
             </div>
 
             {/* Notes */}
             <div>
-              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Notes
+              <h3 className="font-display text-xs font-semibold text-slate-700">
+                Prep &amp; follow-up notes
               </h3>
-              <div className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+              <div className="mt-2 whitespace-pre-line rounded-lg bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">
                 {selectedMeeting.notes || 'No notes added yet.'}
               </div>
             </div>
@@ -352,11 +370,11 @@ export function MeetingDetailDrawer() {
             {/* Client History */}
             <div className="border-t border-slate-200 pt-5">
               <div className="flex items-center justify-between">
-                <h3 className="inline-flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <History className="h-3.5 w-3.5" />
-                  <span>Client History · {selectedMeeting.clientCompany}</span>
+                <h3 className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-slate-700">
+                  <History className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Client history · {selectedMeeting.clientCompany}</span>
                 </h3>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                <span className="font-mono text-xs text-slate-500 tabular-nums">
                   {clientHistory.length}
                 </span>
               </div>

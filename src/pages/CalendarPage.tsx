@@ -175,8 +175,8 @@ export function CalendarPage() {
   return (
     <div className="space-y-5">
       {/* Calendar Header & Controls */}
-      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-start">
           <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white">
             <button
               type="button"
@@ -203,12 +203,12 @@ export function CalendarPage() {
             </button>
           </div>
 
-          <h2 className="font-display text-lg font-semibold text-slate-900">
+          <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
             {calendarTitle || 'Schedule'}
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end">
           {/* View Switcher */}
           <div
             role="group"
@@ -240,7 +240,7 @@ export function CalendarPage() {
           <button
             type="button"
             onClick={() => openCreateModal()}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add to date</span>
@@ -249,15 +249,19 @@ export function CalendarPage() {
       </div>
 
       {/* Category Filter & Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-col gap-2.5 px-1 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          role="group"
+          aria-label="Filter calendar by category"
+          className="flex flex-wrap items-center gap-1.5"
+        >
           <button
             type="button"
             onClick={() => setCategoryFilter('All')}
-            className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
               categoryFilter === 'All'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
             }`}
           >
             All types
@@ -270,10 +274,10 @@ export function CalendarPage() {
                 key={category}
                 type="button"
                 onClick={() => setCategoryFilter(active ? 'All' : category)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
                 <span
@@ -311,7 +315,7 @@ export function CalendarPage() {
       )}
 
       {/* FullCalendar Surface */}
-      <div className="pm-calendar-wrapper overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
+      <div className="pm-calendar-wrapper overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 sm:p-4">
         {loading ? (
           <div className="h-[580px] animate-pulse rounded-lg bg-slate-100" />
         ) : (

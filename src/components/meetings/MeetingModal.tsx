@@ -12,6 +12,7 @@ import {
 } from '../../types/meeting';
 import {
   computeEndTimeFromDuration,
+  formatDuration,
   toLocalDateString,
   validateMeetingInput,
   type MeetingFormErrors,
@@ -116,6 +117,17 @@ export function MeetingModal() {
     modalOptions.prefill,
   ]);
 
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        closeModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, saving, closeModal]);
+
   if (!modalOpen) return null;
 
   const updateField = <K extends keyof MeetingFormInput>(
@@ -199,246 +211,273 @@ export function MeetingModal() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Title */}
-            <div className="sm:col-span-2">
-              <label htmlFor="meeting-title" className="block text-xs font-medium text-slate-700">
-                Meeting title <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="meeting-title"
-                type="text"
-                value={form.title}
-                onChange={(e) => updateField('title', e.target.value)}
-                placeholder="e.g. Enterprise Security & SSO Architecture Review"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-              {errors.title && <p className="mt-1 text-xs text-red-600">{errors.title}</p>}
-            </div>
+          <div className="space-y-6">
+            {/* Section 1: Session Details */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <p className="font-display text-xs font-semibold text-slate-700">
+                  Session details
+                </p>
+              </div>
 
-            {/* Client / Company */}
-            <div>
-              <label htmlFor="meeting-client" className="block text-xs font-medium text-slate-700">
-                Client / company <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="meeting-client"
-                type="text"
-                value={form.clientCompany}
-                onChange={(e) => updateField('clientCompany', e.target.value)}
-                placeholder="e.g. Meridian Financial"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-              {errors.clientCompany && (
-                <p className="mt-1 text-xs text-red-600">{errors.clientCompany}</p>
-              )}
-            </div>
-
-            {/* Meeting Type */}
-            <div>
-              <label htmlFor="meeting-category" className="block text-xs font-medium text-slate-700">
-                Meeting type
-              </label>
-              <select
-                id="meeting-category"
-                value={form.category}
-                onChange={(e) => updateField('category', e.target.value as MeetingCategory)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-              >
-                {MEETING_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Contact Person */}
-            <div>
-              <label htmlFor="meeting-contact" className="block text-xs font-medium text-slate-700">
-                Contact person
-              </label>
-              <input
-                id="meeting-contact"
-                type="text"
-                value={form.contactPerson}
-                onChange={(e) => updateField('contactPerson', e.target.value)}
-                placeholder="e.g. Marcus Sterling"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            {/* Contact Email */}
-            <div>
-              <label htmlFor="meeting-email" className="block text-xs font-medium text-slate-700">
-                Contact email
-              </label>
-              <input
-                id="meeting-email"
-                type="email"
-                value={form.contactEmail}
-                onChange={(e) => updateField('contactEmail', e.target.value)}
-                placeholder="m.sterling@meridianfg.com"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-              {errors.contactEmail && (
-                <p className="mt-1 text-xs text-red-600">{errors.contactEmail}</p>
-              )}
-            </div>
-
-            {/* Date & Times */}
-            <div className="sm:col-span-2 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label htmlFor="meeting-date" className="block text-xs font-medium text-slate-700">
-                  Date <span className="text-red-500">*</span>
+              <div className="sm:col-span-2">
+                <label htmlFor="meeting-title" className="block text-xs font-medium text-slate-700">
+                  Meeting title <span className="text-red-500">*</span>
                 </label>
                 <input
-                  id="meeting-date"
-                  type="date"
-                  value={form.date}
-                  onChange={(e) => updateField('date', e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  id="meeting-title"
+                  type="text"
+                  value={form.title}
+                  onChange={(e) => updateField('title', e.target.value)}
+                  placeholder="e.g. Enterprise Security & SSO Architecture Review"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
                 />
-                {errors.date && <p className="mt-1 text-xs text-red-600">{errors.date}</p>}
+                {errors.title && <p className="mt-1 text-xs text-red-600">{errors.title}</p>}
               </div>
 
               <div>
-                <label htmlFor="meeting-start" className="block text-xs font-medium text-slate-700">
-                  Start time <span className="text-red-500">*</span>
+                <label htmlFor="meeting-client" className="block text-xs font-medium text-slate-700">
+                  Client / company <span className="text-red-500">*</span>
                 </label>
                 <input
-                  id="meeting-start"
-                  type="time"
-                  value={form.startTime}
-                  onChange={(e) => updateField('startTime', e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  id="meeting-client"
+                  type="text"
+                  value={form.clientCompany}
+                  onChange={(e) => updateField('clientCompany', e.target.value)}
+                  placeholder="e.g. Meridian Financial"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
                 />
-                {errors.startTime && (
-                  <p className="mt-1 text-xs text-red-600">{errors.startTime}</p>
+                {errors.clientCompany && (
+                  <p className="mt-1 text-xs text-red-600">{errors.clientCompany}</p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="meeting-end" className="block text-xs font-medium text-slate-700">
-                  End time <span className="text-red-500">*</span>
+                <label htmlFor="meeting-category" className="block text-xs font-medium text-slate-700">
+                  Meeting type
                 </label>
-                <input
-                  id="meeting-end"
-                  type="time"
-                  value={form.endTime}
-                  onChange={(e) => updateField('endTime', e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                />
-                {errors.endTime && <p className="mt-1 text-xs text-red-600">{errors.endTime}</p>}
+                <select
+                  id="meeting-category"
+                  value={form.category}
+                  onChange={(e) => updateField('category', e.target.value as MeetingCategory)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  {MEETING_CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Online Meeting URL */}
-            <div>
-              <label htmlFor="meeting-url" className="block text-xs font-medium text-slate-700">
-                Online meeting URL
-              </label>
-              <input
-                id="meeting-url"
-                type="url"
-                value={form.onlineUrl}
-                onChange={(e) => updateField('onlineUrl', e.target.value)}
-                placeholder="https://meet.google.com/..."
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-              {errors.onlineUrl && (
-                <p className="mt-1 text-xs text-red-600">{errors.onlineUrl}</p>
-              )}
+            {/* Section 2: Schedule & Logistics */}
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+              <div className="flex items-center justify-between sm:col-span-2">
+                <p className="font-display text-xs font-semibold text-slate-700">
+                  Schedule &amp; logistics
+                </p>
+                {form.startTime && form.endTime && form.endTime > form.startTime && (
+                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                    Duration: {formatDuration(form.startTime, form.endTime)}
+                  </span>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="meeting-date" className="block text-xs font-medium text-slate-700">
+                    Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="meeting-date"
+                    type="date"
+                    value={form.date}
+                    onChange={(e) => updateField('date', e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                  {errors.date && <p className="mt-1 text-xs text-red-600">{errors.date}</p>}
+                </div>
+
+                <div>
+                  <label htmlFor="meeting-start" className="block text-xs font-medium text-slate-700">
+                    Start time <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="meeting-start"
+                    type="time"
+                    value={form.startTime}
+                    onChange={(e) => updateField('startTime', e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                  {errors.startTime && (
+                    <p className="mt-1 text-xs text-red-600">{errors.startTime}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="meeting-end" className="block text-xs font-medium text-slate-700">
+                    End time <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="meeting-end"
+                    type="time"
+                    value={form.endTime}
+                    onChange={(e) => updateField('endTime', e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                  {errors.endTime && <p className="mt-1 text-xs text-red-600">{errors.endTime}</p>}
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="meeting-url" className="block text-xs font-medium text-slate-700">
+                  Online meeting URL
+                </label>
+                <input
+                  id="meeting-url"
+                  type="url"
+                  value={form.onlineUrl}
+                  onChange={(e) => updateField('onlineUrl', e.target.value)}
+                  placeholder="https://meet.google.com/..."
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+                {errors.onlineUrl && (
+                  <p className="mt-1 text-xs text-red-600">{errors.onlineUrl}</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="meeting-location" className="block text-xs font-medium text-slate-700">
+                  Physical location
+                </label>
+                <input
+                  id="meeting-location"
+                  type="text"
+                  value={form.physicalLocation}
+                  onChange={(e) => updateField('physicalLocation', e.target.value)}
+                  placeholder="Optional office or conference room"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
             </div>
 
-            {/* Physical Location */}
-            <div>
-              <label htmlFor="meeting-location" className="block text-xs font-medium text-slate-700">
-                Physical location
-              </label>
-              <input
-                id="meeting-location"
-                type="text"
-                value={form.physicalLocation}
-                onChange={(e) => updateField('physicalLocation', e.target.value)}
-                placeholder="Optional office or conference room"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
+            {/* Section 3: Contact, Status & Reminder */}
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <p className="font-display text-xs font-semibold text-slate-700">
+                  Contact &amp; reminders
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="meeting-contact" className="block text-xs font-medium text-slate-700">
+                  Contact person
+                </label>
+                <input
+                  id="meeting-contact"
+                  type="text"
+                  value={form.contactPerson}
+                  onChange={(e) => updateField('contactPerson', e.target.value)}
+                  placeholder="e.g. Marcus Sterling"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="meeting-email" className="block text-xs font-medium text-slate-700">
+                  Contact email
+                </label>
+                <input
+                  id="meeting-email"
+                  type="email"
+                  value={form.contactEmail}
+                  onChange={(e) => updateField('contactEmail', e.target.value)}
+                  placeholder="m.sterling@meridianfg.com"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+                {errors.contactEmail && (
+                  <p className="mt-1 text-xs text-red-600">{errors.contactEmail}</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="meeting-reminder" className="block text-xs font-medium text-slate-700">
+                  Reminder preference
+                </label>
+                <select
+                  id="meeting-reminder"
+                  value={form.reminderMinutes === null ? 'none' : String(form.reminderMinutes)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateField(
+                      'reminderMinutes',
+                      val === 'none' ? null : (Number(val) as ReminderMinutes)
+                    );
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  {REMINDER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  <option value="none">No reminder</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="meeting-status" className="block text-xs font-medium text-slate-700">
+                  Meeting status
+                </label>
+                <select
+                  id="meeting-status"
+                  value={form.status}
+                  onChange={(e) => updateField('status', e.target.value as MeetingStatus)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  {MEETING_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {/* Reminder Preference */}
-            <div>
-              <label htmlFor="meeting-reminder" className="block text-xs font-medium text-slate-700">
-                Reminder preference
-              </label>
-              <select
-                id="meeting-reminder"
-                value={form.reminderMinutes === null ? 'none' : String(form.reminderMinutes)}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  updateField(
-                    'reminderMinutes',
-                    val === 'none' ? null : (Number(val) as ReminderMinutes)
-                  );
-                }}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-              >
-                {REMINDER_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-                <option value="none">No reminder</option>
-              </select>
-            </div>
+            {/* Section 4: Preparation & Notes */}
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5">
+              <p className="font-display text-xs font-semibold text-slate-700">
+                Preparation &amp; notes
+              </p>
 
-            {/* Meeting Status */}
-            <div>
-              <label htmlFor="meeting-status" className="block text-xs font-medium text-slate-700">
-                Meeting status
-              </label>
-              <select
-                id="meeting-status"
-                value={form.status}
-                onChange={(e) => updateField('status', e.target.value as MeetingStatus)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-              >
-                {MEETING_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <div>
+                <label htmlFor="meeting-agenda" className="block text-xs font-medium text-slate-700">
+                  Agenda
+                </label>
+                <textarea
+                  id="meeting-agenda"
+                  rows={3}
+                  value={form.agenda}
+                  onChange={(e) => updateField('agenda', e.target.value)}
+                  placeholder="Key discussion topics, demo sequence, or stakeholder objectives"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
 
-            {/* Agenda */}
-            <div className="sm:col-span-2">
-              <label htmlFor="meeting-agenda" className="block text-xs font-medium text-slate-700">
-                Agenda
-              </label>
-              <textarea
-                id="meeting-agenda"
-                rows={3}
-                value={form.agenda}
-                onChange={(e) => updateField('agenda', e.target.value)}
-                placeholder="Key discussion topics, demo sequence, or stakeholder objectives"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            {/* Notes */}
-            <div className="sm:col-span-2">
-              <label htmlFor="meeting-notes" className="block text-xs font-medium text-slate-700">
-                Prep & follow-up notes
-              </label>
-              <textarea
-                id="meeting-notes"
-                rows={3}
-                value={form.notes}
-                onChange={(e) => updateField('notes', e.target.value)}
-                placeholder="Technical blockers, environment details, or post-call outcomes"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
+              <div>
+                <label htmlFor="meeting-notes" className="block text-xs font-medium text-slate-700">
+                  Prep &amp; follow-up notes
+                </label>
+                <textarea
+                  id="meeting-notes"
+                  rows={3}
+                  value={form.notes}
+                  onChange={(e) => updateField('notes', e.target.value)}
+                  placeholder="Technical blockers, environment details, or post-call outcomes"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 

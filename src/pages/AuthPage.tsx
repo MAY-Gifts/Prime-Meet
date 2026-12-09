@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowRight,
   CalendarCheck2,
   Check,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Lock,
   Mail,
   User,
@@ -38,6 +41,7 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -170,18 +174,23 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
   const showPasswordRules = effectiveMode === 'register' || effectiveMode === 'reset';
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
+    <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
+      <div aria-hidden="true" className="hidden sm:block" />
+
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-8 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
-            <CalendarCheck2 className="h-4 w-4" />
+        <div className="mb-7 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white shadow-xs">
+              <CalendarCheck2 className="h-4 w-4" />
+            </div>
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+              PrimeMeet
+            </span>
           </div>
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900">
-            PrimeMeet
-          </span>
+          <span className="text-xs font-medium text-slate-500">KOASTA Technologies</span>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-8">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
           <div className="mb-6">
             <h1 className="font-display text-xl font-semibold tracking-tight text-slate-900">
               {effectiveMode === 'login' && 'Sign in to your workspace'}
@@ -189,9 +198,9 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
               {effectiveMode === 'forgot' && 'Reset your password'}
               {effectiveMode === 'reset' && 'Set a new password'}
             </h1>
-            <p className="mt-1.5 text-sm text-slate-600">
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
               {effectiveMode === 'login' &&
-                'Organize presales discovery calls, demos, and POC reviews.'}
+                'Organize presales discovery calls, product demos, and POC reviews.'}
               {effectiveMode === 'register' &&
                 'Set up your personal PrimeMeet calendar and reminders.'}
               {effectiveMode === 'forgot' &&
@@ -204,9 +213,10 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
           {error && (
             <div
               role="alert"
-              className="mb-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              className="mb-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
             >
-              {error}
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              <span>{error}</span>
             </div>
           )}
 
@@ -284,13 +294,21 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
                   <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     id="auth-password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete={effectiveMode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pr-10 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
 
                 {showPasswordRules && password.length > 0 && (
@@ -418,6 +436,11 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
           </div>
         </div>
       </div>
+
+      <footer className="mx-auto mt-8 w-full max-w-md text-center text-xs text-slate-500">
+        <p>A product of KOASTA Technologies.</p>
+        <p className="mt-1 text-slate-400">© 2026 KOASTA Technologies. All rights reserved.</p>
+      </footer>
     </div>
   );
 }

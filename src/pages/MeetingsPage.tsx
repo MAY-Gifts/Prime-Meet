@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   Ban,
+  Calendar,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Pencil,
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { WorkspaceErrorState } from '../components/common/WorkspaceErrorState';
@@ -114,8 +117,18 @@ export function MeetingsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search title, client, or contact..."
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-8 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search query"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <select
@@ -280,15 +293,24 @@ export function MeetingsPage() {
 
                         <td className="px-4 py-3.5 text-xs whitespace-nowrap">
                           <span
-                            className={
+                            className={`inline-flex items-center gap-1.5 font-medium ${
                               meeting.status === 'Completed'
-                                ? 'font-medium text-emerald-700'
+                                ? 'text-emerald-700'
                                 : meeting.status === 'Cancelled'
-                                  ? 'font-medium text-slate-500'
-                                  : 'font-medium text-indigo-700'
-                            }
+                                  ? 'text-slate-500'
+                                  : 'text-indigo-700'
+                            }`}
                           >
-                            {meeting.status}
+                            {meeting.status === 'Completed' && (
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            {meeting.status === 'Cancelled' && (
+                              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            {meeting.status === 'Scheduled' && (
+                              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{meeting.status}</span>
                           </span>
                         </td>
 
@@ -380,6 +402,7 @@ export function MeetingsPage() {
           <div className="space-y-3 md:hidden">
             {filtered.map((meeting) => {
               const catStyle = CATEGORY_STYLES[meeting.category];
+              const safeOnlineUrl = sanitizeHttpUrl(meeting.onlineUrl);
               return (
                 <div
                   key={meeting.id}
@@ -395,22 +418,31 @@ export function MeetingsPage() {
                       {meeting.category}
                     </span>
                     <span
-                      className={
+                      className={`inline-flex items-center gap-1 font-medium ${
                         meeting.status === 'Completed'
-                          ? 'font-medium text-emerald-700'
+                          ? 'text-emerald-700'
                           : meeting.status === 'Cancelled'
-                            ? 'font-medium text-slate-500'
-                            : 'font-medium text-indigo-700'
-                      }
+                            ? 'text-slate-500'
+                            : 'text-indigo-700'
+                      }`}
                     >
-                      {meeting.status}
+                      {meeting.status === 'Completed' && (
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {meeting.status === 'Cancelled' && (
+                        <Ban className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {meeting.status === 'Scheduled' && (
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{meeting.status}</span>
                     </span>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setSelectedMeeting(meeting)}
-                    className="mt-1.5 block text-left font-display text-sm font-semibold text-slate-900"
+                    className="mt-2 block text-left font-display text-sm font-semibold text-slate-900 hover:text-indigo-700"
                   >
                     {meeting.title}
                   </button>
@@ -418,23 +450,37 @@ export function MeetingsPage() {
                     {meeting.clientCompany}
                     {meeting.contactPerson ? ` · ${meeting.contactPerson}` : ''}
                   </p>
-                  <p className="mt-2 font-mono text-xs text-slate-500 tabular-nums">
-                    {formatDateDisplay(meeting.date)} · {formatTimeDisplay(meeting.startTime)} –{' '}
-                    {formatTimeDisplay(meeting.endTime)}
+                  <p className="mt-2 inline-flex items-center gap-1.5 font-mono text-xs text-slate-500 tabular-nums">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                    <span>
+                      {formatDateDisplay(meeting.date)} · {formatTimeDisplay(meeting.startTime)} –{' '}
+                      {formatTimeDisplay(meeting.endTime)}
+                    </span>
                   </p>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                    {safeOnlineUrl && meeting.status === 'Scheduled' && (
+                      <a
+                        href={safeOnlineUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Join</span>
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditModal(meeting)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+                      className="min-h-[38px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
                       onClick={() => openCreateModal({ prefill: buildDuplicateDefaults(meeting) })}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+                      className="min-h-[38px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       Duplicate
                     </button>
@@ -442,7 +488,7 @@ export function MeetingsPage() {
                       <button
                         type="button"
                         onClick={() => openCompleteModal(meeting)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+                        className="min-h-[38px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         Complete
                       </button>
@@ -450,7 +496,7 @@ export function MeetingsPage() {
                     <button
                       type="button"
                       onClick={() => setMeetingToDelete(meeting)}
-                      className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600"
+                      className="min-h-[38px] rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
                     >
                       Delete
                     </button>
