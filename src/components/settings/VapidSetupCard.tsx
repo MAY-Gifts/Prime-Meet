@@ -140,12 +140,12 @@ export function VapidSetupCard() {
         <div className="rounded-lg border border-slate-200/70 bg-white/75 p-3 dark:border-slate-700/60 dark:bg-slate-800/60">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              Worker Secrets Relay
+              Worker Secrets &amp; Cron
             </span>
-            {workerStatus?.ready ? (
+            {workerStatus?.ready && workerStatus?.cronConfigured ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Pair Verified
+                Verified
               </span>
             ) : workerStatus?.previewMode ? (
               <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -159,11 +159,13 @@ export function VapidSetupCard() {
             )}
           </div>
           <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {workerStatus?.ready
-              ? 'VAPID_PRIVATE_KEY and VAPID_SUBJECT are verified in Cloudflare Worker Secrets.'
-              : workerStatus?.previewMode
-                ? 'VAPID_PRIVATE_KEY is verified only when deployed on Cloudflare Workers.'
-                : workerStatus?.issues[0] || 'Configure VAPID_PRIVATE_KEY & VAPID_SUBJECT in Cloudflare Worker Secrets.'}
+            {workerStatus?.ready && workerStatus?.cronConfigured
+              ? 'VAPID keys and CRON_SECRET are verified in Cloudflare Worker Secrets (1-minute Cron Trigger active).'
+              : workerStatus?.ready
+                ? 'VAPID key pair verified. Confirm CRON_SECRET & Supabase Worker variables for 1-minute Cron Triggers.'
+                : workerStatus?.previewMode
+                  ? 'Worker secrets (VAPID_PRIVATE_KEY, CRON_SECRET) are verified only on Cloudflare Workers.'
+                  : workerStatus?.issues[0] || 'Configure VAPID_PRIVATE_KEY, VAPID_SUBJECT & CRON_SECRET in Cloudflare Worker Secrets.'}
           </p>
         </div>
       </div>
@@ -361,7 +363,7 @@ export function VapidSetupCard() {
                   2. Cloudflare Dashboard (Production)
                 </p>
                 <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-300">
-                  In <strong>Workers &amp; Pages → primemeet → Settings → Variables and Secrets</strong>, add <code className="font-mono">VITE_VAPID_PUBLIC_KEY</code> (Build + Runtime Variable), <code className="font-mono">VAPID_SUBJECT</code> (Variable), and <code className="font-mono">VAPID_PRIVATE_KEY</code> (Secret).
+                  In <strong>Workers &amp; Pages → primemeet → Settings → Variables and Secrets</strong>, add <code className="font-mono">VITE_VAPID_PUBLIC_KEY</code> (Build + Runtime Variable), <code className="font-mono">VAPID_SUBJECT</code> (Variable), <code className="font-mono">VAPID_PRIVATE_KEY</code> (Secret), and <code className="font-mono">CRON_SECRET</code> (Secret).
                 </p>
               </div>
             </div>

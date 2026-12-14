@@ -60,6 +60,54 @@ function formatTime12h(timeStr: string): string {
   return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const bytesA = new Uint8Array(hashA);
+  const bytesB = new Uint8Array(hashB);
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
+function zonedDateTimeToUtcMs(dateStr: string, timeStr: string, timeZone: string = 'UTC'): number {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const [hour, minute] = timeStr.split(':').map(Number);
+  const utcGuess = Date.UTC(year || 1970, (month || 1) - 1, day || 1, hour || 0, minute || 0, 0, 0);
+  let validTz = timeZone || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: validTz }).format(new Date(utcGuess));
+  } catch {
+    validTz = 'UTC';
+  }
+  const getOffsetMs = (epochMs: number): number => {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: validTz,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const map: Record<string, number> = {};
+    for (const p of dtf.formatToParts(new Date(epochMs))) {
+      if (p.type !== 'literal') map[p.type] = Number(p.value);
+    }
+    const h = map.hour === 24 ? 0 : map.hour;
+    return Date.UTC(map.year, map.month - 1, map.day, h, map.minute, map.second, 0) - epochMs;
+  };
+  const offset1 = getOffsetMs(utcGuess);
+  const offset2 = getOffsetMs(utcGuess - offset1);
+  return utcGuess - offset2;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
@@ -68,16 +116,19 @@ Deno.serve(async (req) => {
     });
   }
 
-  const cronSecret = Deno.env.get('CRON_SECRET');
+  const cronSecret = (Deno.env.get('CRON_SECRET') || '').trim();
   if (!cronSecret) {
     return new Response(JSON.stringify({ error: 'CRON_SECRET is not configured' }), {
-      status: 500,
+      status: 503,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  const authHeader = req.headers.get('Authorization') || '';
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  const authHeader = (req.headers.get('Authorization') || '').trim();
+  const providedToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  if (!providedToken || !(await constantTimeEqual(providedToken, cronSecret))) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' },
@@ -101,7 +152,8 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
 
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
 
   // Fetch due pending notifications OR retryable transient failures (< 3 attempts)
   const { data: dueRows, error: queryError } = await adminClient
@@ -113,7 +165,9 @@ Deno.serve(async (req) => {
       meeting_id,
       interval_minutes,
       scheduled_for,
+      status,
       attempts,
+      sent_at,
       meetings (
         id,
         title,
@@ -126,6 +180,7 @@ Deno.serve(async (req) => {
     )
     .in('status', ['pending', 'failed'])
     .lt('attempts', 3)
+    .is('sent_at', null)
     .lte('scheduled_for', nowIso)
     .order('scheduled_for', { ascending: true })
     .limit(50);
@@ -137,32 +192,25 @@ Deno.serve(async (req) => {
     });
   }
 
-  const rows = (dueRows ?? []) as unknown as DueScheduledRow[];
+  const rows = (dueRows ?? []) as unknown as (DueScheduledRow & { status?: string; sent_at?: string | null })[];
   let sentCount = 0;
   let cancelledCount = 0;
+  let rescheduledCount = 0;
   let failedCount = 0;
 
   for (const row of rows) {
-    // Atomic claim to prevent duplicate sends across concurrent invocations
+    // Atomic compare-and-swap claim to prevent duplicate sends across concurrent invocations
     const { data: claimed } = await adminClient
       .from('scheduled_notifications')
       .update({ status: 'processing', attempts: row.attempts + 1 })
       .eq('id', row.id)
       .in('status', ['pending', 'failed'])
+      .eq('attempts', row.attempts)
+      .is('sent_at', null)
       .select('id')
       .maybeSingle();
 
     if (!claimed) {
-      continue;
-    }
-
-    const meeting = row.meetings;
-    if (!meeting || meeting.status !== 'Scheduled') {
-      await adminClient
-        .from('scheduled_notifications')
-        .update({ status: 'cancelled' })
-        .eq('id', row.id);
-      cancelledCount += 1;
       continue;
     }
 
@@ -179,10 +227,78 @@ Deno.serve(async (req) => {
         .maybeSingle(),
       adminClient
         .from('push_subscriptions')
-        .select('id, endpoint, p256dh, auth')
-        .eq('user_id', row.user_id)
-        .eq('is_active', true),
+        .select('id, endpoint, subscription')
+        .eq('user_id', row.user_id),
     ]);
+
+    const tz = profile?.timezone || 'UTC';
+    const meeting = row.meetings;
+    if (!meeting || meeting.status !== 'Scheduled') {
+      const reason = meeting ? `Meeting status is ${meeting.status}.` : 'Associated meeting deleted.';
+      await adminClient
+        .from('scheduled_notifications')
+        .update({ status: 'cancelled', last_error: reason })
+        .eq('id', row.id);
+      await adminClient.from('notification_delivery_logs').insert({
+        user_id: row.user_id,
+        scheduled_notification_id: row.id,
+        meeting_id: meeting?.id ?? row.meeting_id,
+        status: 'skipped',
+        error_message: reason,
+      });
+      cancelledCount += 1;
+      continue;
+    }
+
+    const existingScheduledMs = new Date(row.scheduled_for).getTime();
+    const expectedScheduledMs =
+      zonedDateTimeToUtcMs(meeting.meeting_date, meeting.start_time, tz) -
+      row.interval_minutes * 60_000;
+
+    if (
+      Number.isFinite(existingScheduledMs) &&
+      Number.isFinite(expectedScheduledMs) &&
+      Math.abs(expectedScheduledMs - existingScheduledMs) > 60_000
+    ) {
+      if (expectedScheduledMs > nowMs) {
+        const newScheduledFor = new Date(expectedScheduledMs).toISOString();
+        await adminClient
+          .from('scheduled_notifications')
+          .update({
+            status: 'pending',
+            scheduled_for: newScheduledFor,
+            attempts: 0,
+            sent_at: null,
+            last_error: null,
+          })
+          .eq('id', row.id);
+        await adminClient.from('notification_delivery_logs').insert({
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          meeting_id: meeting.id,
+          status: 'skipped',
+          error_message: `Meeting rescheduled to ${newScheduledFor}`,
+        });
+        rescheduledCount += 1;
+        continue;
+      }
+      if (expectedScheduledMs < nowMs - 15 * 60_000) {
+        const reason = 'Meeting rescheduled into an elapsed reminder window.';
+        await adminClient
+          .from('scheduled_notifications')
+          .update({ status: 'cancelled', last_error: reason })
+          .eq('id', row.id);
+        await adminClient.from('notification_delivery_logs').insert({
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          meeting_id: meeting.id,
+          status: 'skipped',
+          error_message: reason,
+        });
+        cancelledCount += 1;
+        continue;
+      }
+    }
 
     const pushAllowed = prefs ? prefs.push_enabled : Boolean(profile?.browser_notifications_enabled);
     if (!pushAllowed || !subscriptions || subscriptions.length === 0) {
@@ -204,7 +320,6 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    const tz = profile?.timezone || 'UTC';
     const leadLabel = formatLeadPhrase(row.interval_minutes);
     const dateLabel = formatDateLabel(meeting.meeting_date);
     const timeLabel = `${formatTime12h(meeting.start_time)} (${tz})`;
@@ -233,18 +348,27 @@ Deno.serve(async (req) => {
     let lastErrorMessage = '';
 
     for (const sub of subscriptions) {
+      const subObj = (sub.subscription || {}) as {
+        endpoint?: string;
+        keys?: { p256dh?: string; auth?: string };
+      };
+      const endpoint = subObj.endpoint || sub.endpoint;
+      const p256dh = subObj.keys?.p256dh || '';
+      const authKey = subObj.keys?.auth || '';
+
+      if (!endpoint || !p256dh || !authKey) {
+        await adminClient.from('push_subscriptions').delete().eq('id', sub.id).eq('user_id', row.user_id);
+        continue;
+      }
+
       const result = await sendWebPush(
-        { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+        { endpoint, p256dh, auth: authKey },
         payload,
         { publicKey: vapidPublic, privateKey: vapidPrivate, subject: vapidSubject }
       );
 
       if (result.ok) {
         deliveredToAnyDevice = true;
-        await adminClient
-          .from('push_subscriptions')
-          .update({ last_used_at: new Date().toISOString() })
-          .eq('id', sub.id);
         await adminClient.from('notification_delivery_logs').insert({
           user_id: row.user_id,
           scheduled_notification_id: row.id,
@@ -256,8 +380,9 @@ Deno.serve(async (req) => {
       } else if (result.expired) {
         await adminClient
           .from('push_subscriptions')
-          .update({ is_active: false })
-          .eq('id', sub.id);
+          .delete()
+          .eq('id', sub.id)
+          .eq('user_id', row.user_id);
         await adminClient.from('notification_delivery_logs').insert({
           user_id: row.user_id,
           scheduled_notification_id: row.id,
@@ -302,6 +427,7 @@ Deno.serve(async (req) => {
       processed: rows.length,
       sent: sentCount,
       cancelled: cancelledCount,
+      rescheduled: rescheduledCount,
       failed: failedCount,
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } }

@@ -53,6 +53,21 @@ function sanitizeUrl(raw: string): string | null {
   }
 }
 
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const bytesA = new Uint8Array(hashA);
+  const bytesB = new Uint8Array(hashB);
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
@@ -61,15 +76,23 @@ Deno.serve(async (req) => {
     });
   }
 
-  const cronSecret = Deno.env.get('CRON_SECRET');
-  if (cronSecret) {
-    const authHeader = req.headers.get('Authorization') || '';
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+  const cronSecret = (Deno.env.get('CRON_SECRET') || '').trim();
+  if (!cronSecret) {
+    return new Response(JSON.stringify({ error: 'CRON_SECRET is not configured' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const authHeader = (req.headers.get('Authorization') || '').trim();
+  const providedToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  if (!providedToken || !(await constantTimeEqual(providedToken, cronSecret))) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -128,12 +151,21 @@ Deno.serve(async (req) => {
   let skippedCount = 0;
 
   for (const row of rows) {
+    // Atomic claim prevents duplicate email sends on overlapping 1-minute cron ticks
+    const { data: claimed } = await adminClient
+      .from('reminders')
+      .update({ sent: true, sent_at: nowIso })
+      .eq('id', row.id)
+      .eq('sent', false)
+      .select('id')
+      .maybeSingle();
+
+    if (!claimed) {
+      continue;
+    }
+
     const meeting = row.meetings;
     if (!meeting || meeting.status !== 'Scheduled') {
-      await adminClient
-        .from('reminders')
-        .update({ sent: true, sent_at: nowIso })
-        .eq('id', row.id);
       skippedCount += 1;
       continue;
     }
@@ -182,11 +214,13 @@ Deno.serve(async (req) => {
     });
 
     if (emailRes.ok) {
+      sentCount += 1;
+    } else {
+      // Revert claim so transient Resend errors can retry on next tick
       await adminClient
         .from('reminders')
-        .update({ sent: true, sent_at: new Date().toISOString() })
+        .update({ sent: false, sent_at: null })
         .eq('id', row.id);
-      sentCount += 1;
     }
   }
 

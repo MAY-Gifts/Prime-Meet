@@ -1,4 +1,14 @@
+import {
+  serializePushSubscription,
+  validatePushSubscriptionPayload,
+  type SerializedPushSubscription,
+} from '../src/utils/pushSubscriptionUtils';
 import { verifyVapidKeyPair } from '../src/utils/vapidValidation';
+import {
+  evaluateScheduledMeetingState,
+  verifyCronRequestAuth,
+  type ScheduledRowSnapshot,
+} from './cronProcessorUtils';
 import { sendWebPush, type VapidConfig } from './webpush';
 
 export interface Env {
@@ -19,18 +29,20 @@ export interface Env {
 
 interface PushSubRow {
   id: string;
+  user_id?: string;
   endpoint: string;
-  p256dh: string;
-  auth: string;
+  subscription: SerializedPushSubscription | null;
 }
 
-interface DueScheduledRow {
+interface DueScheduledRow extends ScheduledRowSnapshot {
   id: string;
   user_id: string;
   meeting_id: string;
   interval_minutes: number;
   scheduled_for: string;
+  status: string;
   attempts: number;
+  sent_at: string | null;
   meetings: {
     id: string;
     title: string;
@@ -73,6 +85,10 @@ function getSupabaseConfig(env: Env): {
     anonKey: (env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '').trim(),
     serviceRoleKey: (env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
   };
+}
+
+function getCronSecret(env: Env): string {
+  return (env.CRON_SECRET || '').trim();
 }
 
 function formatLeadPhrase(minutes: number): string {
@@ -140,11 +156,25 @@ async function supabaseRest<T>(
   }
 }
 
+async function logDeliverySafe(
+  baseUrl: string,
+  apiKey: string,
+  bearerToken: string,
+  entry: Record<string, unknown>
+): Promise<void> {
+  // Optional delivery audit table; ignore 404 if not yet provisioned
+  await supabaseRest(baseUrl, 'notification_delivery_logs', apiKey, bearerToken, {
+    method: 'POST',
+    body: JSON.stringify(entry),
+  }).catch(() => undefined);
+}
+
 async function handlePushStatus(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const clientPublicKey = (url.searchParams.get('clientPublicKey') || '').trim();
   const { publicKey, privateKey, subject } = getWorkerVapidValues(env);
   const sb = getSupabaseConfig(env);
+  const cronSecret = getCronSecret(env);
 
   const pairCheck = await verifyVapidKeyPair(publicKey, privateKey, subject);
 
@@ -160,13 +190,14 @@ async function handlePushStatus(request: Request, env: Env): Promise<Response> {
   if (!subject) issues.push('VAPID_SUBJECT is missing in Worker variables.');
   else if (pairCheck.subjectError) issues.push(pairCheck.subjectError);
 
+  if (!cronSecret) issues.push('CRON_SECRET is missing in Cloudflare Worker Secrets.');
+
   const clientMatchesWorker =
     Boolean(clientPublicKey && publicKey) && clientPublicKey === publicKey;
   if (clientPublicKey && publicKey && !clientMatchesWorker) {
     issues.push('Frontend VITE_VAPID_PUBLIC_KEY does not match Worker public key.');
   }
 
-  // Never expose VAPID_PRIVATE_KEY or any secret value in the status payload
   return jsonResponse({
     workerActive: true,
     publicKeyConfigured: Boolean(publicKey),
@@ -179,7 +210,9 @@ async function handlePushStatus(request: Request, env: Env): Promise<Response> {
     ready: pairCheck.valid && (!clientPublicKey || clientMatchesWorker),
     clientMatchesWorker: clientPublicKey ? clientMatchesWorker : null,
     supabaseConfigured: Boolean(sb.url && (sb.serviceRoleKey || sb.anonKey)),
-    cronConfigured: Boolean(sb.url && sb.serviceRoleKey && pairCheck.valid),
+    cronSecretConfigured: Boolean(cronSecret),
+    cronSchedule: '*/1 * * * *',
+    cronConfigured: Boolean(cronSecret && sb.url && (sb.serviceRoleKey || pairCheck.valid)),
     issues,
   });
 }
@@ -223,7 +256,6 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
   }
   const userJwt = authHeader.slice('Bearer '.length).trim();
 
-  // Verify caller identity with Supabase Auth
   const userRes = await fetch(`${sb.url}/auth/v1/user`, {
     method: 'GET',
     headers: {
@@ -241,13 +273,12 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ ok: false, error: 'Unable to resolve authenticated user.' }, 401);
   }
 
-  // Use service role key if configured, or caller's RLS-scoped JWT otherwise
   const dbApiKey = sb.serviceRoleKey || readApiKey;
   const dbBearer = sb.serviceRoleKey || userJwt;
 
   const subsRes = await supabaseRest<PushSubRow[]>(
     sb.url,
-    `push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&is_active=eq.true&select=id,endpoint,p256dh,auth`,
+    `push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,endpoint,subscription`,
     dbApiKey,
     dbBearer
   );
@@ -296,68 +327,69 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
   let lastError = '';
 
   for (const sub of subs) {
+    const serialized = serializePushSubscription({
+      ...(sub.subscription || {}),
+      endpoint: sub.subscription?.endpoint || sub.endpoint,
+    });
+    const validation = validatePushSubscriptionPayload(serialized);
+
+    if (!validation.valid) {
+      expired += 1;
+      lastError = validation.reason || 'Expired or invalid push subscription removed.';
+      await supabaseRest(
+        sb.url,
+        `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}&user_id=eq.${encodeURIComponent(user.id)}`,
+        dbApiKey,
+        dbBearer,
+        { method: 'DELETE' }
+      );
+      continue;
+    }
+
     const result = await sendWebPush(
-      { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+      {
+        endpoint: serialized.endpoint,
+        p256dh: serialized.keys.p256dh,
+        auth: serialized.keys.auth,
+      },
       testPayload,
       vapid
     );
 
     if (result.ok) {
       sent += 1;
-      await supabaseRest(
-        sb.url,
-        `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
-        dbApiKey,
-        dbBearer,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ last_used_at: new Date().toISOString() }),
-        }
-      );
-      await supabaseRest(sb.url, 'notification_delivery_logs', dbApiKey, dbBearer, {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'sent',
-          http_status: result.status,
-        }),
+      await logDeliverySafe(sb.url, dbApiKey, dbBearer, {
+        user_id: user.id,
+        subscription_id: sub.id,
+        status: 'sent',
+        http_status: result.status,
       });
     } else if (result.expired) {
       expired += 1;
       lastError = result.errorText || 'Push subscription expired';
       await supabaseRest(
         sb.url,
-        `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+        `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}&user_id=eq.${encodeURIComponent(user.id)}`,
         dbApiKey,
         dbBearer,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ is_active: false }),
-        }
+        { method: 'DELETE' }
       );
-      await supabaseRest(sb.url, 'notification_delivery_logs', dbApiKey, dbBearer, {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'expired',
-          http_status: result.status,
-          error_message: result.errorText,
-        }),
+      await logDeliverySafe(sb.url, dbApiKey, dbBearer, {
+        user_id: user.id,
+        subscription_id: sub.id,
+        status: 'expired',
+        http_status: result.status,
+        error_message: result.errorText,
       });
     } else {
       failed += 1;
       lastError = result.errorText || `Push service HTTP ${result.status}`;
-      await supabaseRest(sb.url, 'notification_delivery_logs', dbApiKey, dbBearer, {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'failed',
-          http_status: result.status,
-          error_message: result.errorText,
-        }),
+      await logDeliverySafe(sb.url, dbApiKey, dbBearer, {
+        user_id: user.id,
+        subscription_id: sub.id,
+        status: 'failed',
+        http_status: result.status,
+        error_message: result.errorText,
       });
     }
   }
@@ -374,47 +406,57 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
   );
 }
 
-async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
+interface DispatchSummary {
   processed: number;
   sent: number;
   cancelled: number;
+  rescheduled: number;
+  skipped: number;
   failed: number;
-}> {
+}
+
+async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<DispatchSummary> {
   const sb = getSupabaseConfig(env);
   const { publicKey, privateKey, subject } = getWorkerVapidValues(env);
 
   if (!sb.url || !sb.serviceRoleKey) {
-    return { processed: 0, sent: 0, cancelled: 0, failed: 0 };
+    return { processed: 0, sent: 0, cancelled: 0, rescheduled: 0, skipped: 0, failed: 0 };
   }
 
   const pairCheck = await verifyVapidKeyPair(publicKey, privateKey, subject);
   if (!pairCheck.valid) {
     console.warn('[PrimeMeet Cron] Skipping Worker push dispatch: VAPID key pair invalid/unconfigured.');
-    return { processed: 0, sent: 0, cancelled: 0, failed: 0 };
+    return { processed: 0, sent: 0, cancelled: 0, rescheduled: 0, skipped: 0, failed: 0 };
   }
 
-  const nowIso = encodeURIComponent(new Date().toISOString());
+  const nowMs = Date.now();
+  const nowIso = encodeURIComponent(new Date(nowMs).toISOString());
   const dueRes = await supabaseRest<DueScheduledRow[]>(
     sb.url,
-    `scheduled_notifications?select=id,user_id,meeting_id,interval_minutes,scheduled_for,attempts,meetings(id,title,client_company,meeting_date,start_time,status)&status=in.(pending,failed)&attempts=lt.3&scheduled_for=lte.${nowIso}&order=scheduled_for.asc&limit=50`,
+    `scheduled_notifications?select=id,user_id,meeting_id,interval_minutes,scheduled_for,status,attempts,sent_at,meetings(id,title,client_company,meeting_date,start_time,status)&status=in.(pending,failed)&attempts=lt.3&sent_at=is.null&scheduled_for=lte.${nowIso}&order=scheduled_for.asc&limit=50`,
     sb.serviceRoleKey,
     sb.serviceRoleKey
   );
 
   if (!dueRes.ok || !dueRes.data) {
-    console.error('[PrimeMeet Cron] Failed to query due notifications:', dueRes.errorText);
-    return { processed: 0, sent: 0, cancelled: 0, failed: 0 };
+    if (dueRes.status === 404) {
+      console.warn('[PrimeMeet Cron] scheduled_notifications table not provisioned yet.');
+    }
+    return { processed: 0, sent: 0, cancelled: 0, rescheduled: 0, skipped: 0, failed: 0 };
   }
 
   const vapid: VapidConfig = { publicKey, privateKey, subject };
   let sentCount = 0;
   let cancelledCount = 0;
+  let rescheduledCount = 0;
+  let skippedCount = 0;
   let failedCount = 0;
 
   for (const row of dueRes.data) {
+    // Atomic compare-and-swap claim prevents duplicate sends across overlapping 1-minute ticks
     const claimRes = await supabaseRest<Array<{ id: string }>>(
       sb.url,
-      `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}&status=in.(pending,failed)&select=id`,
+      `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}&status=in.(pending,failed)&attempts=eq.${row.attempts}&sent_at=is.null&select=id`,
       sb.serviceRoleKey,
       sb.serviceRoleKey,
       {
@@ -425,19 +467,6 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
     );
 
     if (!claimRes.ok || !claimRes.data || claimRes.data.length === 0) {
-      continue;
-    }
-
-    const meeting = row.meetings;
-    if (!meeting || meeting.status !== 'Scheduled') {
-      await supabaseRest(
-        sb.url,
-        `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}`,
-        sb.serviceRoleKey,
-        sb.serviceRoleKey,
-        { method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) }
-      );
-      cancelledCount += 1;
       continue;
     }
 
@@ -456,7 +485,7 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
       ),
       supabaseRest<PushSubRow[]>(
         sb.url,
-        `push_subscriptions?user_id=eq.${encodeURIComponent(row.user_id)}&is_active=eq.true&select=id,endpoint,p256dh,auth`,
+        `push_subscriptions?user_id=eq.${encodeURIComponent(row.user_id)}&select=id,user_id,endpoint,subscription`,
         sb.serviceRoleKey,
         sb.serviceRoleKey
       ),
@@ -465,7 +494,76 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
     const prefs = prefsRes.data?.[0];
     const profile = profileRes.data?.[0];
     const subscriptions = subsRes.data ?? [];
-    const pushAllowed = prefs ? prefs.push_enabled : Boolean(profile?.browser_notifications_enabled);
+    const tz = profile?.timezone || 'UTC';
+
+    const decision = evaluateScheduledMeetingState(row, tz, nowMs);
+
+    if (decision.action === 'skip-already-sent') {
+      await supabaseRest(
+        sb.url,
+        `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}`,
+        sb.serviceRoleKey,
+        sb.serviceRoleKey,
+        { method: 'PATCH', body: JSON.stringify({ status: 'sent' }) }
+      );
+      skippedCount += 1;
+      continue;
+    }
+
+    if (decision.action === 'cancel') {
+      await supabaseRest(
+        sb.url,
+        `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}`,
+        sb.serviceRoleKey,
+        sb.serviceRoleKey,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'cancelled', last_error: decision.reason }),
+        }
+      );
+      await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+        user_id: row.user_id,
+        scheduled_notification_id: row.id,
+        meeting_id: row.meetings?.id ?? row.meeting_id,
+        status: 'skipped',
+        error_message: decision.reason,
+      });
+      cancelledCount += 1;
+      continue;
+    }
+
+    if (decision.action === 'reschedule') {
+      await supabaseRest(
+        sb.url,
+        `scheduled_notifications?id=eq.${encodeURIComponent(row.id)}`,
+        sb.serviceRoleKey,
+        sb.serviceRoleKey,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'pending',
+            scheduled_for: decision.newScheduledFor,
+            attempts: 0,
+            sent_at: null,
+            last_error: null,
+          }),
+        }
+      );
+      await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+        user_id: row.user_id,
+        scheduled_notification_id: row.id,
+        meeting_id: row.meetings?.id ?? row.meeting_id,
+        status: 'skipped',
+        error_message: `${decision.reason} (${decision.newScheduledFor})`,
+      });
+      rescheduledCount += 1;
+      continue;
+    }
+
+    const meeting = row.meetings!;
+    const pushAllowed = prefs
+      ? prefs.push_enabled
+      : Boolean(profile?.browser_notifications_enabled ?? true);
 
     if (!pushAllowed || subscriptions.length === 0) {
       const reason = !pushAllowed ? 'Push notifications disabled' : 'No active device subscriptions';
@@ -476,21 +574,17 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
         sb.serviceRoleKey,
         { method: 'PATCH', body: JSON.stringify({ status: 'cancelled', last_error: reason }) }
       );
-      await supabaseRest(sb.url, 'notification_delivery_logs', sb.serviceRoleKey, sb.serviceRoleKey, {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: row.user_id,
-          scheduled_notification_id: row.id,
-          meeting_id: meeting.id,
-          status: 'skipped',
-          error_message: reason,
-        }),
+      await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+        user_id: row.user_id,
+        scheduled_notification_id: row.id,
+        meeting_id: meeting.id,
+        status: 'skipped',
+        error_message: reason,
       });
       cancelledCount += 1;
       continue;
     }
 
-    const tz = profile?.timezone || 'UTC';
     const leadLabel = formatLeadPhrase(row.interval_minutes);
     const dateLabel = formatDateLabel(meeting.meeting_date);
     const timeLabel = `${formatTime12h(meeting.start_time)} (${tz})`;
@@ -519,66 +613,80 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
     let lastError = '';
 
     for (const sub of subscriptions) {
+      const serialized = serializePushSubscription({
+        ...(sub.subscription || {}),
+        endpoint: sub.subscription?.endpoint || sub.endpoint,
+      });
+      const validation = validatePushSubscriptionPayload(serialized);
+
+      if (!validation.valid) {
+        lastError = validation.reason || 'Expired or invalid subscription removed';
+        await supabaseRest(
+          sb.url,
+          `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}&user_id=eq.${encodeURIComponent(row.user_id)}`,
+          sb.serviceRoleKey,
+          sb.serviceRoleKey,
+          { method: 'DELETE' }
+        );
+        await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          subscription_id: sub.id,
+          meeting_id: meeting.id,
+          status: 'expired',
+          error_message: lastError,
+        });
+        continue;
+      }
+
       const result = await sendWebPush(
-        { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+        {
+          endpoint: serialized.endpoint,
+          p256dh: serialized.keys.p256dh,
+          auth: serialized.keys.auth,
+        },
         payload,
         vapid
       );
 
       if (result.ok) {
         delivered = true;
-        await supabaseRest(
-          sb.url,
-          `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
-          sb.serviceRoleKey,
-          sb.serviceRoleKey,
-          { method: 'PATCH', body: JSON.stringify({ last_used_at: new Date().toISOString() }) }
-        );
-        await supabaseRest(sb.url, 'notification_delivery_logs', sb.serviceRoleKey, sb.serviceRoleKey, {
-          method: 'POST',
-          body: JSON.stringify({
-            user_id: row.user_id,
-            scheduled_notification_id: row.id,
-            subscription_id: sub.id,
-            meeting_id: meeting.id,
-            status: 'sent',
-            http_status: result.status,
-          }),
+        await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          subscription_id: sub.id,
+          meeting_id: meeting.id,
+          status: 'sent',
+          http_status: result.status,
         });
       } else if (result.expired) {
         lastError = result.errorText || 'Subscription expired';
         await supabaseRest(
           sb.url,
-          `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}`,
+          `push_subscriptions?id=eq.${encodeURIComponent(sub.id)}&user_id=eq.${encodeURIComponent(row.user_id)}`,
           sb.serviceRoleKey,
           sb.serviceRoleKey,
-          { method: 'PATCH', body: JSON.stringify({ is_active: false }) }
+          { method: 'DELETE' }
         );
-        await supabaseRest(sb.url, 'notification_delivery_logs', sb.serviceRoleKey, sb.serviceRoleKey, {
-          method: 'POST',
-          body: JSON.stringify({
-            user_id: row.user_id,
-            scheduled_notification_id: row.id,
-            subscription_id: sub.id,
-            meeting_id: meeting.id,
-            status: 'expired',
-            http_status: result.status,
-            error_message: result.errorText,
-          }),
+        await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          subscription_id: sub.id,
+          meeting_id: meeting.id,
+          status: 'expired',
+          http_status: result.status,
+          error_message: result.errorText,
         });
       } else {
         lastError = result.errorText || 'Push delivery failed';
-        await supabaseRest(sb.url, 'notification_delivery_logs', sb.serviceRoleKey, sb.serviceRoleKey, {
-          method: 'POST',
-          body: JSON.stringify({
-            user_id: row.user_id,
-            scheduled_notification_id: row.id,
-            subscription_id: sub.id,
-            meeting_id: meeting.id,
-            status: 'failed',
-            http_status: result.status,
-            error_message: result.errorText,
-          }),
+        await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+          user_id: row.user_id,
+          scheduled_notification_id: row.id,
+          subscription_id: sub.id,
+          meeting_id: meeting.id,
+          status: 'failed',
+          http_status: result.status,
+          error_message: result.errorText,
         });
       }
     }
@@ -614,6 +722,8 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<{
     processed: dueRes.data.length,
     sent: sentCount,
     cancelled: cancelledCount,
+    rescheduled: rescheduledCount,
+    skipped: skippedCount,
     failed: failedCount,
   };
 }
@@ -640,11 +750,71 @@ async function triggerSupabaseEndpoint(
   };
 }
 
+async function runScheduledNotificationProcessor(env: Env): Promise<{
+  pushSummary: DispatchSummary | null;
+  remoteFunctions: Array<{ function: string; ok: boolean; status: number }>;
+}> {
+  const sb = getSupabaseConfig(env);
+  const { publicKey, privateKey, subject } = getWorkerVapidValues(env);
+  const cronSecret = getCronSecret(env);
+
+  let pushSummary: DispatchSummary | null = null;
+  const remoteFunctions: Array<{ function: string; ok: boolean; status: number }> = [];
+  const tasks: Array<Promise<unknown>> = [];
+
+  if (sb.url && sb.serviceRoleKey && publicKey && privateKey && subject) {
+    tasks.push(
+      dispatchDuePushNotificationsFromWorker(env).then((summary) => {
+        pushSummary = summary;
+        console.log('[PrimeMeet Cron] Worker Web Push dispatch:', JSON.stringify(summary));
+      })
+    );
+  } else if (sb.url && cronSecret) {
+    tasks.push(
+      triggerSupabaseEndpoint(sb.url, 'send-due-push-notifications', cronSecret).then((res) => {
+        remoteFunctions.push(res);
+      })
+    );
+  }
+
+  if (sb.url && cronSecret) {
+    tasks.push(
+      triggerSupabaseEndpoint(sb.url, 'send-due-reminders', cronSecret).then((res) => {
+        remoteFunctions.push(res);
+      })
+    );
+  }
+
+  await Promise.allSettled(tasks);
+  return { pushSummary, remoteFunctions };
+}
+
+async function handlePushCron(request: Request, env: Env): Promise<Response> {
+  const auth = await verifyCronRequestAuth(request, getCronSecret(env));
+  if (!auth.authorized) {
+    return jsonResponse({ ok: false, error: auth.error }, auth.status);
+  }
+
+  const sb = getSupabaseConfig(env);
+  if (!sb.url) {
+    return jsonResponse(
+      { ok: false, error: 'SUPABASE_URL is not configured in Worker environment.' },
+      503
+    );
+  }
+
+  const result = await runScheduledNotificationProcessor(env);
+  return jsonResponse({
+    ok: true,
+    executedAt: new Date().toISOString(),
+    ...result,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // VAPID status & real Web Push dispatch endpoints (private key stays strictly in Worker secrets)
     if (url.pathname === '/api/push/status' && request.method === 'GET') {
       return handlePushStatus(request, env);
     }
@@ -653,7 +823,10 @@ export default {
       return handlePushTest(request, env);
     }
 
-    // Ensure service worker and manifest are served directly without SPA HTML rewrite
+    if (url.pathname === '/api/push/cron' && request.method === 'POST') {
+      return handlePushCron(request, env);
+    }
+
     if (url.pathname === '/sw.js') {
       const swResponse = await env.ASSETS.fetch(request);
       const headers = new Headers(swResponse.headers);
@@ -680,30 +853,25 @@ export default {
     return env.ASSETS.fetch(request);
   },
 
-  async scheduled(_controller: unknown, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
-    const sb = getSupabaseConfig(env);
-    const { publicKey, privateKey, subject } = getWorkerVapidValues(env);
-    const tasks: Array<Promise<unknown>> = [];
-
-    if (sb.url && sb.serviceRoleKey && publicKey && privateKey && subject) {
-      tasks.push(
-        dispatchDuePushNotificationsFromWorker(env).then((summary) => {
-          console.log('[PrimeMeet Cron] Worker Web Push dispatch:', JSON.stringify(summary));
-        })
+  async scheduled(
+    _controller: unknown,
+    env: Env,
+    ctx: { waitUntil(promise: Promise<unknown>): void }
+  ) {
+    const cronSecret = getCronSecret(env);
+    if (!cronSecret) {
+      console.warn(
+        '[PrimeMeet Cron] Skipping scheduled run: CRON_SECRET is not configured in Cloudflare Worker Secrets.'
       );
-    } else if (sb.url && env.CRON_SECRET) {
-      tasks.push(triggerSupabaseEndpoint(sb.url, 'send-due-push-notifications', env.CRON_SECRET));
-    }
-
-    if (sb.url && env.CRON_SECRET) {
-      tasks.push(triggerSupabaseEndpoint(sb.url, 'send-due-reminders', env.CRON_SECRET));
-    }
-
-    if (tasks.length === 0) {
-      console.warn('[PrimeMeet Cron] Missing SUPABASE_URL / Worker secrets.');
       return;
     }
 
-    ctx.waitUntil(Promise.allSettled(tasks));
+    const sb = getSupabaseConfig(env);
+    if (!sb.url) {
+      console.warn('[PrimeMeet Cron] Skipping scheduled run: SUPABASE_URL is missing.');
+      return;
+    }
+
+    ctx.waitUntil(runScheduledNotificationProcessor(env));
   },
 };

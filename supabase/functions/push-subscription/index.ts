@@ -77,12 +77,20 @@ Deno.serve(async (req) => {
   const action = String(body.action || '');
 
   if (action === 'register') {
-    const endpoint = String(body.endpoint || '').trim();
-    const p256dh = String(body.p256dh || '').trim();
-    const authSecret = String(body.auth || '').trim();
-    const userAgent = String(body.userAgent || '').slice(0, 300);
-    const deviceLabel = String(body.deviceLabel || 'Web Browser').slice(0, 80);
-    const platform = String(body.platform || 'web').slice(0, 40);
+    const rawSub = (body.subscription && typeof body.subscription === 'object'
+      ? body.subscription
+      : body) as {
+      endpoint?: unknown;
+      expirationTime?: unknown;
+      keys?: { p256dh?: unknown; auth?: unknown };
+    };
+    const endpoint = String(body.endpoint || rawSub.endpoint || '').trim();
+    const p256dh = String(body.p256dh || rawSub.keys?.p256dh || '').trim();
+    const authSecret = String(body.auth || rawSub.keys?.auth || '').trim();
+    const expirationTime =
+      typeof rawSub.expirationTime === 'number' && Number.isFinite(rawSub.expirationTime)
+        ? rawSub.expirationTime
+        : null;
 
     try {
       const parsed = new URL(endpoint);
@@ -97,23 +105,26 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Missing subscription encryption keys.' }, 400);
     }
 
+    const serializedSubscription = {
+      endpoint,
+      expirationTime,
+      keys: {
+        p256dh,
+        auth: authSecret,
+      },
+    };
+
     const { data, error } = await adminClient
       .from('push_subscriptions')
       .upsert(
         {
           user_id: user.id,
           endpoint,
-          p256dh,
-          auth: authSecret,
-          user_agent: userAgent,
-          device_label: deviceLabel,
-          platform,
-          is_active: true,
-          last_used_at: new Date().toISOString(),
+          subscription: serializedSubscription,
         },
-        { onConflict: 'user_id,endpoint' }
+        { onConflict: 'endpoint' }
       )
-      .select('id, device_label, platform, is_active, created_at')
+      .select('id, user_id, endpoint, subscription, created_at, updated_at')
       .single();
 
     if (error) {
@@ -161,9 +172,8 @@ Deno.serve(async (req) => {
 
     const { data: subs, error: subsError } = await adminClient
       .from('push_subscriptions')
-      .select('id, endpoint, p256dh, auth')
-      .eq('user_id', user.id)
-      .eq('is_active', true);
+      .select('id, endpoint, subscription')
+      .eq('user_id', user.id);
 
     if (subsError) {
       return jsonResponse({ error: subsError.message }, 500);
@@ -189,46 +199,37 @@ Deno.serve(async (req) => {
     let expired = 0;
 
     for (const sub of subs) {
+      const subObj = (sub.subscription || {}) as {
+        endpoint?: string;
+        keys?: { p256dh?: string; auth?: string };
+      };
+      const endpoint = subObj.endpoint || sub.endpoint;
+      const p256dh = subObj.keys?.p256dh || '';
+      const authKey = subObj.keys?.auth || '';
+
+      if (!endpoint || !p256dh || !authKey) {
+        expired += 1;
+        await adminClient.from('push_subscriptions').delete().eq('id', sub.id).eq('user_id', user.id);
+        continue;
+      }
+
       const result = await sendWebPush(
-        { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+        { endpoint, p256dh, auth: authKey },
         testPayload,
         { publicKey: vapidPublic, privateKey: vapidPrivate, subject: vapidSubject }
       );
 
       if (result.ok) {
         sent += 1;
-        await adminClient
-          .from('push_subscriptions')
-          .update({ last_used_at: new Date().toISOString() })
-          .eq('id', sub.id);
-        await adminClient.from('notification_delivery_logs').insert({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'sent',
-          http_status: result.status,
-        });
       } else if (result.expired) {
         expired += 1;
         await adminClient
           .from('push_subscriptions')
-          .update({ is_active: false })
-          .eq('id', sub.id);
-        await adminClient.from('notification_delivery_logs').insert({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'expired',
-          http_status: result.status,
-          error_message: result.errorText,
-        });
+          .delete()
+          .eq('id', sub.id)
+          .eq('user_id', user.id);
       } else {
         failed += 1;
-        await adminClient.from('notification_delivery_logs').insert({
-          user_id: user.id,
-          subscription_id: sub.id,
-          status: 'failed',
-          http_status: result.status,
-          error_message: result.errorText,
-        });
       }
     }
 

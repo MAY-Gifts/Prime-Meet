@@ -170,9 +170,12 @@ export function SettingsPage() {
   const [pushIntervals, setPushIntervals] = useState<PushReminderInterval[]>(DEFAULT_PUSH_INTERVALS);
   const [subscriptions, setSubscriptions] = useState<PushSubscriptionRecord[]>([]);
   const [deliveryLogs, setDeliveryLogs] = useState<NotificationDeliveryLog[]>([]);
-  const [pushBusy, setPushBusy] = useState(false);
+  const [loadingPushSubs, setLoadingPushSubs] = useState(false);
+  const [pushAction, setPushAction] = useState<'idle' | 'subscribing' | 'disabling' | 'testing' | 'removing'>('idle');
+  const [removingSubId, setRemovingSubId] = useState<string | null>(null);
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushErrorMsg, setPushErrorMsg] = useState<string | null>(null);
+  const pushBusy = pushAction !== 'idle';
 
   const [permission, setPermission] = useState<BrowserNotificationPermission>(() =>
     getNotificationPermission()
@@ -220,12 +223,21 @@ export function SettingsPage() {
 
   const loadPushDetails = useCallback(async () => {
     if (!user) return;
-    const [subs, logs] = await Promise.all([
-      pushNotificationService.listSubscriptions(user.id),
-      pushNotificationService.listDeliveryLogs(user.id),
-    ]);
-    setSubscriptions(subs);
-    setDeliveryLogs(logs);
+    setLoadingPushSubs(true);
+    try {
+      const [subs, logs] = await Promise.all([
+        pushNotificationService.listSubscriptions(user.id),
+        pushNotificationService.listDeliveryLogs(user.id),
+      ]);
+      setSubscriptions(subs);
+      setDeliveryLogs(logs);
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Unable to load registered push subscriptions.'
+      );
+    } finally {
+      setLoadingPushSubs(false);
+    }
   }, [user]);
 
   useEffect(() => {
@@ -349,7 +361,7 @@ export function SettingsPage() {
 
   const handleSubscribeDevice = async () => {
     if (!user) return;
-    setPushBusy(true);
+    setPushAction('subscribing');
     setPushErrorMsg(null);
     setPushStatusMsg(null);
     try {
@@ -374,23 +386,68 @@ export function SettingsPage() {
       setPermission(getNotificationPermission());
       setPushErrorMsg(err instanceof Error ? err.message : 'Unable to subscribe this device.');
     } finally {
-      setPushBusy(false);
+      setPushAction('idle');
     }
   };
 
-  const handleRemoveSubscription = async (subId?: string) => {
-    if (!user) return;
-    setPushBusy(true);
+  const handleDisablePushNotifications = async () => {
+    if (!user || !profile) return;
+    setPushAction('disabling');
     setPushErrorMsg(null);
     setPushStatusMsg(null);
     try {
-      await pushNotificationService.unsubscribeDevice(user.id, subId);
+      await pushNotificationService.disablePushNotifications(user.id);
+      setPushEnabled(false);
+      setBrowserNotificationsEnabled(false);
+      await Promise.all([
+        saveNotificationPreferences({
+          userId: user.id,
+          pushEnabled: false,
+          emailEnabled: emailRemindersEnabled,
+          reminderIntervals: pushIntervals,
+          quietHoursEnabled: notificationPreferences?.quietHoursEnabled ?? false,
+          quietHoursStart: notificationPreferences?.quietHoursStart ?? null,
+          quietHoursEnd: notificationPreferences?.quietHoursEnd ?? null,
+        }),
+        saveProfile({
+          ...profile,
+          fullName: fullName.trim() || profile.fullName,
+          roleTitle: roleTitle.trim() || profile.roleTitle || 'Solutions Architect',
+          timezone,
+          defaultReminderMinutes,
+          defaultDurationMinutes,
+          weekStartsOn,
+          browserNotificationsEnabled: false,
+          emailRemindersEnabled,
+          avatarUrl,
+        }),
+      ]);
+      await loadPushDetails();
+      setPushStatusMsg('Push notifications disabled and device subscriptions removed.');
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Unable to remove push subscriptions.'
+      );
+    } finally {
+      setPushAction('idle');
+    }
+  };
+
+  const handleRemoveSubscription = async (subId?: string, endpoint?: string) => {
+    if (!user) return;
+    setPushAction('removing');
+    setRemovingSubId(subId ?? null);
+    setPushErrorMsg(null);
+    setPushStatusMsg(null);
+    try {
+      await pushNotificationService.unsubscribeDevice(user.id, subId, endpoint);
       await loadPushDetails();
       setPushStatusMsg('Device push subscription removed.');
     } catch (err) {
       setPushErrorMsg(err instanceof Error ? err.message : 'Unable to remove device subscription.');
     } finally {
-      setPushBusy(false);
+      setRemovingSubId(null);
+      setPushAction('idle');
     }
   };
 
@@ -415,7 +472,7 @@ export function SettingsPage() {
   };
 
   const handleSendTestNotification = async () => {
-    setPushBusy(true);
+    setPushAction('testing');
     setPushErrorMsg(null);
     setPushStatusMsg(null);
     try {
@@ -425,7 +482,7 @@ export function SettingsPage() {
     } catch (err) {
       setPushErrorMsg(err instanceof Error ? err.message : 'Unable to trigger test notification.');
     } finally {
-      setPushBusy(false);
+      setPushAction('idle');
     }
   };
 
@@ -715,7 +772,9 @@ export function SettingsPage() {
                       className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500"
                     >
                       <Laptop className="h-3.5 w-3.5" />
-                      <span>{pushBusy ? 'Syncing...' : 'Register This Device'}</span>
+                      <span>
+                        {pushAction === 'subscribing' ? 'Registering...' : 'Register This Device'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -724,9 +783,25 @@ export function SettingsPage() {
                       className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-indigo-300/80 bg-white/85 px-3.5 py-2 text-xs font-semibold text-indigo-800 transition-colors hover:bg-white disabled:opacity-50 dark:border-indigo-500/40 dark:bg-slate-900/75 dark:text-indigo-200"
                     >
                       <BellRing className="h-3.5 w-3.5" />
-                      <span>Send Test Notification</span>
+                      <span>
+                        {pushAction === 'testing' ? 'Sending Test...' : 'Send Test Notification'}
+                      </span>
                     </button>
                   </>
+                )}
+                {(pushEnabled || subscriptions.length > 0) && (
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={() => void handleDisablePushNotifications()}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-red-200 bg-white/85 px-3.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:bg-slate-900/75 dark:text-red-300 dark:hover:bg-red-950/40"
+                  >
+                    <span>
+                      {pushAction === 'disabling'
+                        ? 'Disabling...'
+                        : 'Disable Push Notifications'}
+                    </span>
+                  </button>
                 )}
               </div>
             </div>
@@ -757,17 +832,22 @@ export function SettingsPage() {
                   Enable meeting push &amp; browser alerts
                 </span>
                 <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-                  Master switch controlling scheduled native push notifications and foreground alerts.
+                  Master switch controlling scheduled native push notifications. Turning this off unsubscribes this device and removes saved push subscriptions.
                 </span>
               </div>
               <input
                 type="checkbox"
+                disabled={pushBusy}
                 checked={pushEnabled && browserNotificationsEnabled}
                 onChange={(e) => {
-                  setPushEnabled(e.target.checked);
-                  setBrowserNotificationsEnabled(e.target.checked);
+                  if (e.target.checked) {
+                    setPushEnabled(true);
+                    setBrowserNotificationsEnabled(true);
+                  } else {
+                    void handleDisablePushNotifications();
+                  }
                 }}
-                className="mt-1 h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="mt-1 h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
               />
             </label>
 
@@ -804,11 +884,19 @@ export function SettingsPage() {
             </div>
 
             {/* Registered Devices */}
-            {subscriptions.length > 0 && (
-              <div className="border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
+            <div className="border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Registered Push Devices ({subscriptions.length})
                 </p>
+                {loadingPushSubs && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Loading subscriptions...
+                  </span>
+                )}
+              </div>
+
+              {subscriptions.length > 0 ? (
                 <ul className="mt-2.5 divide-y divide-slate-200/70 rounded-xl border border-slate-200/80 bg-white/60 dark:divide-slate-700/60 dark:border-slate-700/70 dark:bg-slate-900/50">
                   {subscriptions.map((sub) => (
                     <li
@@ -816,26 +904,39 @@ export function SettingsPage() {
                       className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900 dark:text-white">
-                          {sub.deviceLabel}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="truncate font-medium text-slate-900 dark:text-white">
+                            {sub.deviceLabel}
+                          </p>
+                          {sub.isCurrentDevice && (
+                            <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              This device
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                          {sub.endpoint.slice(0, 48)}...
+                          {sub.endpoint.slice(0, 52)}...
                         </p>
                       </div>
                       <button
                         type="button"
                         disabled={pushBusy}
-                        onClick={() => void handleRemoveSubscription(sub.id)}
-                        className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-950/50"
+                        onClick={() => void handleRemoveSubscription(sub.id, sub.endpoint)}
+                        className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-950/50"
                       >
-                        Remove
+                        {removingSubId === sub.id ? 'Removing...' : 'Remove'}
                       </button>
                     </li>
                   ))}
                 </ul>
-              </div>
-            )}
+              ) : (
+                !loadingPushSubs && (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    No active Web Push subscriptions saved for your account.
+                  </p>
+                )
+              )}
+            </div>
 
             {/* Recent Delivery Logs */}
             {deliveryLogs.length > 0 && (

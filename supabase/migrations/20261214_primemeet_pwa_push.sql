@@ -23,17 +23,10 @@ end $$;
 create table if not exists public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  endpoint text not null check (endpoint ~* '^https://'),
-  p256dh text not null check (char_length(trim(p256dh)) > 0),
-  auth text not null check (char_length(trim(auth)) > 0),
-  user_agent text not null default '',
-  device_label text not null default 'Web Browser',
-  platform text not null default 'web',
-  is_active boolean not null default true,
-  last_used_at timestamptz,
+  endpoint text not null unique check (endpoint ~* '^https://'),
+  subscription jsonb not null,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (user_id, endpoint)
+  updated_at timestamptz not null default now()
 );
 
 -- 3. Notification Preferences (Per-user reminder intervals & channels)
@@ -81,8 +74,8 @@ create table if not exists public.notification_delivery_logs (
 );
 
 -- 6. Performance Indexes
-create index if not exists idx_push_subscriptions_user_active
-  on public.push_subscriptions (user_id, is_active);
+create index if not exists idx_push_subscriptions_user
+  on public.push_subscriptions (user_id, created_at desc);
 
 create index if not exists idx_scheduled_notifications_due
   on public.scheduled_notifications (status, scheduled_for);

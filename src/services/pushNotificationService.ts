@@ -13,6 +13,13 @@ import {
   type ExistingScheduledNotificationRow,
 } from '../utils/pushScheduling';
 import {
+  inferDeviceLabelFromEndpoint,
+  serializePushSubscription,
+  validatePushSubscriptionPayload,
+  type PushSubscriptionLike,
+  type SerializedPushSubscription,
+} from '../utils/pushSubscriptionUtils';
+import {
   bytesToBase64Url,
   validateVapidPublicKey,
   validateVapidPublicKeyFormatSync,
@@ -20,6 +27,30 @@ import {
 
 const PREFS_STORAGE_PREFIX = 'primemeet_push_prefs_';
 const SUBS_STORAGE_PREFIX = 'primemeet_push_subs_';
+const DEVICE_LABELS_KEY = 'primemeet_push_device_labels';
+
+// Avoid repeated 404 network calls during a session if optional companion tables haven't been migrated yet
+const unavailableOptionalTables = new Set<string>();
+
+function isTableMissingError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  return (
+    error.code === 'PGRST205' ||
+    error.code === '42P01' ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist')
+  );
+}
+
+function isOnConflictMismatchError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  return (
+    error.code === '42P10' ||
+    msg.includes('no unique or exclusion constraint matching the on conflict')
+  );
+}
 
 export interface VapidBuildStatus {
   configured: boolean;
@@ -41,6 +72,8 @@ export interface WorkerPushStatus {
   ready: boolean;
   clientMatchesWorker: boolean | null;
   supabaseConfigured: boolean;
+  cronSecretConfigured: boolean;
+  cronSchedule: string | null;
   cronConfigured: boolean;
   issues: string[];
 }
@@ -110,6 +143,8 @@ export async function fetchWorkerPushStatus(): Promise<WorkerPushStatus> {
         ready: false,
         clientMatchesWorker: null,
         supabaseConfigured: false,
+        cronSecretConfigured: false,
+        cronSchedule: null,
         cronConfigured: false,
         issues: [
           'Cloudflare Worker endpoint (/api/push/status) is unavailable in local Vite preview.',
@@ -132,6 +167,8 @@ export async function fetchWorkerPushStatus(): Promise<WorkerPushStatus> {
       clientMatchesWorker:
         typeof data.clientMatchesWorker === 'boolean' ? data.clientMatchesWorker : null,
       supabaseConfigured: Boolean(data.supabaseConfigured),
+      cronSecretConfigured: Boolean(data.cronSecretConfigured),
+      cronSchedule: typeof data.cronSchedule === 'string' ? data.cronSchedule : null,
       cronConfigured: Boolean(data.cronConfigured),
       issues: Array.isArray(data.issues) ? data.issues : [],
     };
@@ -149,6 +186,8 @@ export async function fetchWorkerPushStatus(): Promise<WorkerPushStatus> {
       ready: false,
       clientMatchesWorker: null,
       supabaseConfigured: false,
+      cronSecretConfigured: false,
+      cronSchedule: null,
       cronConfigured: false,
       issues: ['Unable to reach /api/push/status endpoint.'],
     };
@@ -187,6 +226,28 @@ export function detectDeviceInfo(): { deviceLabel: string; platform: string } {
     deviceLabel: `${browser} on ${os}`,
     platform: os.toLowerCase(),
   };
+}
+
+function saveLocalDeviceLabel(endpoint: string, label: string, platform: string): void {
+  try {
+    const raw = localStorage.getItem(DEVICE_LABELS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, { deviceLabel: string; platform: string }>) : {};
+    map[endpoint] = { deviceLabel: label, platform };
+    localStorage.setItem(DEVICE_LABELS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getLocalDeviceLabel(endpoint: string): { deviceLabel: string; platform: string } | null {
+  try {
+    const raw = localStorage.getItem(DEVICE_LABELS_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, { deviceLabel: string; platform: string }>;
+    return map[endpoint] || null;
+  } catch {
+    return null;
+  }
 }
 
 function defaultPreferences(userId: string): NotificationPreferences {
@@ -236,6 +297,22 @@ function writeLocalSubs(userId: string, subs: PushSubscriptionRecord[]): void {
   localStorage.setItem(`${SUBS_STORAGE_PREFIX}${userId}`, JSON.stringify(subs));
 }
 
+async function getAuthenticatedSupabaseUserId(): Promise<string> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user?.id) {
+    throw new Error('You must be signed in with an active Supabase session to manage push subscriptions.');
+  }
+
+  return user.id;
+}
+
 export async function getActiveBrowserPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
   try {
@@ -246,9 +323,47 @@ export async function getActiveBrowserPushSubscription(): Promise<PushSubscripti
   }
 }
 
+interface SupabasePushRow {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  subscription: SerializedPushSubscription | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+function mapRowToRecord(
+  row: SupabasePushRow,
+  currentBrowserEndpoint?: string | null
+): PushSubscriptionRecord {
+  const isCurrentDevice = Boolean(currentBrowserEndpoint && row.endpoint === currentBrowserEndpoint);
+  const localLabel = getLocalDeviceLabel(row.endpoint);
+  const inferred = inferDeviceLabelFromEndpoint(row.endpoint);
+  const currentInfo = isCurrentDevice ? detectDeviceInfo() : null;
+
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    endpoint: String(row.endpoint),
+    subscription: row.subscription ?? null,
+    deviceLabel:
+      currentInfo?.deviceLabel || localLabel?.deviceLabel || inferred.deviceLabel,
+    platform: currentInfo?.platform || localLabel?.platform || inferred.platform,
+    isCurrentDevice,
+    isActive: true,
+    lastUsedAt: row.updated_at ? String(row.updated_at) : null,
+    createdAt: String(row.created_at),
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
 export const pushNotificationService = {
   async getPreferences(userId: string): Promise<NotificationPreferences> {
-    if (isSupabaseConfigured && supabase) {
+    if (
+      isSupabaseConfigured &&
+      supabase &&
+      !unavailableOptionalTables.has('notification_preferences')
+    ) {
       const { data, error } = await supabase
         .from('notification_preferences')
         .select('*')
@@ -256,10 +371,13 @@ export const pushNotificationService = {
         .maybeSingle();
 
       if (error) {
+        if (isTableMissingError(error)) {
+          unavailableOptionalTables.add('notification_preferences');
+        }
         return readLocalPrefs(userId);
       }
       if (!data) {
-        return defaultPreferences(userId);
+        return readLocalPrefs(userId);
       }
       return {
         userId,
@@ -284,9 +402,14 @@ export const pushNotificationService = {
     };
     writeLocalPrefs(normalized);
 
-    if (isSupabaseConfigured && supabase) {
+    if (
+      isSupabaseConfigured &&
+      supabase &&
+      !unavailableOptionalTables.has('notification_preferences')
+    ) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
       const { error } = await supabase.from('notification_preferences').upsert({
-        user_id: normalized.userId,
+        user_id: authUserId,
         push_enabled: normalized.pushEnabled,
         email_enabled: normalized.emailEnabled,
         reminder_intervals: normalized.reminderIntervals,
@@ -295,8 +418,12 @@ export const pushNotificationService = {
         quiet_hours_end: normalized.quietHoursEnd,
       });
 
-      if (error && !error.message.includes('does not exist')) {
-        throw new Error(`Unable to save notification preferences: ${error.message}`);
+      if (error) {
+        if (isTableMissingError(error)) {
+          unavailableOptionalTables.add('notification_preferences');
+        } else {
+          throw new Error(`Unable to save notification preferences: ${error.message}`);
+        }
       }
     }
 
@@ -304,32 +431,64 @@ export const pushNotificationService = {
   },
 
   async listSubscriptions(userId: string): Promise<PushSubscriptionRecord[]> {
+    const activeBrowserSub = await getActiveBrowserPushSubscription();
+    const currentEndpoint = activeBrowserSub?.endpoint ?? null;
+
     if (isSupabaseConfigured && supabase) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
       const { data, error } = await supabase
         .from('push_subscriptions')
-        .select('id, user_id, endpoint, device_label, platform, is_active, last_used_at, created_at')
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .select('id, user_id, endpoint, subscription, created_at, updated_at')
+        .eq('user_id', authUserId)
         .order('created_at', { ascending: false });
 
-      if (!error && data) {
-        return data.map((row) => ({
-          id: String(row.id),
-          userId: String(row.user_id),
-          endpoint: String(row.endpoint),
-          deviceLabel: String(row.device_label || 'Web Browser'),
-          platform: String(row.platform || 'web'),
-          isActive: Boolean(row.is_active),
-          lastUsedAt: (row.last_used_at as string | null) ?? null,
-          createdAt: String(row.created_at),
-        }));
+      if (error) {
+        throw new Error(`Unable to load push subscriptions: ${error.message}`);
       }
+
+      const validRecords: PushSubscriptionRecord[] = [];
+      const invalidIds: string[] = [];
+
+      for (const row of (data ?? []) as SupabasePushRow[]) {
+        const subPayload = row.subscription
+          ? serializePushSubscription({
+              ...row.subscription,
+              endpoint: row.subscription.endpoint || row.endpoint,
+            })
+          : null;
+        const validation = validatePushSubscriptionPayload(subPayload);
+
+        if (!validation.valid) {
+          invalidIds.push(row.id);
+          continue;
+        }
+
+        validRecords.push(mapRowToRecord(row, currentEndpoint));
+      }
+
+      // Prune expired or malformed rows automatically for this user
+      if (invalidIds.length > 0) {
+        await supabase
+          .from('push_subscriptions')
+          .delete()
+          .eq('user_id', authUserId)
+          .in('id', invalidIds);
+      }
+
+      return validRecords;
     }
+
     return readLocalSubs(userId);
   },
 
   async listDeliveryLogs(userId: string): Promise<NotificationDeliveryLog[]> {
-    if (!isSupabaseConfigured || !supabase) return [];
+    if (
+      !isSupabaseConfigured ||
+      !supabase ||
+      unavailableOptionalTables.has('notification_delivery_logs')
+    ) {
+      return [];
+    }
     const { data, error } = await supabase
       .from('notification_delivery_logs')
       .select('id, meeting_id, status, http_status, error_message, delivered_at')
@@ -337,7 +496,14 @@ export const pushNotificationService = {
       .order('delivered_at', { ascending: false })
       .limit(10);
 
-    if (error || !data) return [];
+    if (error) {
+      if (isTableMissingError(error)) {
+        unavailableOptionalTables.add('notification_delivery_logs');
+      }
+      return [];
+    }
+
+    if (!data) return [];
     return data.map((row) => ({
       id: String(row.id),
       meetingId: (row.meeting_id as string | null) ?? null,
@@ -348,10 +514,93 @@ export const pushNotificationService = {
     }));
   },
 
-  async subscribeCurrentDevice(userId: string): Promise<{
+  /**
+   * Validates and upserts a complete serialized browser PushSubscription into
+   * public.push_subscriptions using the live authenticated Supabase user ID
+   * and endpoint-based upsert conflict handling.
+   */
+  async upsertPushSubscription(
+    subscriptionInput: PushSubscriptionLike
+  ): Promise<PushSubscriptionRecord> {
+    const serialized = serializePushSubscription(subscriptionInput);
+    const validation = validatePushSubscriptionPayload(serialized);
+
+    if (!validation.valid) {
+      throw new Error(validation.reason || 'Push subscription is invalid or expired.');
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase must be configured to persist push subscriptions.');
+    }
+
+    const authUserId = await getAuthenticatedSupabaseUserId();
+
+    const payload = {
+      user_id: authUserId,
+      endpoint: serialized.endpoint,
+      subscription: serialized,
+    };
+
+    // Prefer endpoint-based upsert
+    let result = await supabase
+      .from('push_subscriptions')
+      .upsert(payload, { onConflict: 'endpoint' })
+      .select('id, user_id, endpoint, subscription, created_at, updated_at')
+      .single();
+
+    // Support composite unique (user_id, endpoint) if configured in schema
+    if (result.error && isOnConflictMismatchError(result.error)) {
+      result = await supabase
+        .from('push_subscriptions')
+        .upsert(payload, { onConflict: 'user_id,endpoint' })
+        .select('id, user_id, endpoint, subscription, created_at, updated_at')
+        .single();
+    }
+
+    // Fallback manual update/insert by (user_id, endpoint) if no unique index matches ON CONFLICT
+    if (result.error && isOnConflictMismatchError(result.error)) {
+      const existing = await supabase
+        .from('push_subscriptions')
+        .select('id')
+        .eq('user_id', authUserId)
+        .eq('endpoint', serialized.endpoint)
+        .maybeSingle();
+
+      if (existing.error) {
+        throw new Error(`Unable to register push subscription: ${existing.error.message}`);
+      }
+
+      if (existing.data?.id) {
+        result = await supabase
+          .from('push_subscriptions')
+          .update({ subscription: serialized })
+          .eq('id', existing.data.id)
+          .eq('user_id', authUserId)
+          .select('id, user_id, endpoint, subscription, created_at, updated_at')
+          .single();
+      } else {
+        result = await supabase
+          .from('push_subscriptions')
+          .insert(payload)
+          .select('id, user_id, endpoint, subscription, created_at, updated_at')
+          .single();
+      }
+    }
+
+    if (result.error || !result.data) {
+      throw new Error(
+        `Unable to register push subscription: ${result.error?.message || 'Database returned empty record.'}`
+      );
+    }
+
+    return mapRowToRecord(result.data as SupabasePushRow, serialized.endpoint);
+  },
+
+  async subscribeCurrentDevice(_userId?: string): Promise<{
     mode: 'web-push';
     endpoint: string;
     deviceLabel: string;
+    record: PushSubscriptionRecord;
   }> {
     if (!isPushSupported()) {
       throw new Error('Web Push notifications are not supported in this browser.');
@@ -366,6 +615,10 @@ export const pushNotificationService = {
       );
     }
 
+    const authUserId = isSupabaseConfigured && supabase
+      ? await getAuthenticatedSupabaseUserId()
+      : (_userId || 'local-user');
+
     const permission = await window.Notification.requestPermission();
     if (permission !== 'granted') {
       throw new Error(
@@ -379,13 +632,28 @@ export const pushNotificationService = {
     const registration = await navigator.serviceWorker.ready;
     let subscription = await registration.pushManager.getSubscription();
 
-    // If an older subscription used a different VAPID applicationServerKey, replace it cleanly
-    if (subscription?.options?.applicationServerKey) {
-      const existingKey = bytesToBase64Url(
-        new Uint8Array(subscription.options.applicationServerKey)
-      );
-      if (existingKey !== rawKey) {
+    // Replace existing browser subscription if expired, invalid, or bound to a different VAPID key
+    if (subscription) {
+      const existingSerialized = serializePushSubscription(subscription);
+      const existingValid = validatePushSubscriptionPayload(existingSerialized);
+      let keyMismatch = false;
+
+      if (subscription.options?.applicationServerKey) {
+        const existingKey = bytesToBase64Url(
+          new Uint8Array(subscription.options.applicationServerKey)
+        );
+        keyMismatch = existingKey !== rawKey;
+      }
+
+      if (!existingValid.valid || keyMismatch) {
         await subscription.unsubscribe().catch(() => false);
+        if (isSupabaseConfigured && supabase && existingSerialized.endpoint) {
+          await supabase
+            .from('push_subscriptions')
+            .delete()
+            .eq('user_id', authUserId)
+            .eq('endpoint', existingSerialized.endpoint);
+        }
         subscription = null;
       }
     }
@@ -397,79 +665,133 @@ export const pushNotificationService = {
       });
     }
 
-    const json = subscription.toJSON();
-    const endpoint = subscription.endpoint;
-    const p256dh = json.keys?.p256dh || '';
-    const auth = json.keys?.auth || '';
-
-    if (!p256dh || !auth) {
-      throw new Error('Browser did not return Web Push encryption keys.');
+    let serialized = serializePushSubscription(subscription);
+    const check = validatePushSubscriptionPayload(serialized);
+    if (!check.valid) {
+      await subscription.unsubscribe().catch(() => false);
+      throw new Error(check.reason || 'Browser returned an invalid or expired Web Push subscription.');
     }
+
+    saveLocalDeviceLabel(serialized.endpoint, deviceLabel, platform);
 
     if (isSupabaseConfigured && supabase) {
-      const { error: tableErr } = await supabase.from('push_subscriptions').upsert(
-        {
-          user_id: userId,
-          endpoint,
-          p256dh,
-          auth,
-          user_agent: navigator.userAgent.slice(0, 300),
-          device_label: deviceLabel,
-          platform,
-          is_active: true,
-          last_used_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id,endpoint' }
-      );
-      if (tableErr) {
-        throw new Error(`Unable to register push subscription: ${tableErr.message}`);
+      let savedRecord: PushSubscriptionRecord;
+      try {
+        savedRecord = await this.upsertPushSubscription(serialized);
+      } catch (err) {
+        // If another user previously claimed this exact browser endpoint on a shared profile,
+        // rotate the PushManager subscription and retry once for the current authenticated user.
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('row-level security') || msg.includes('42501')) {
+          await subscription.unsubscribe().catch(() => false);
+          subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(rawKey) as BufferSource,
+          });
+          serialized = serializePushSubscription(subscription);
+          saveLocalDeviceLabel(serialized.endpoint, deviceLabel, platform);
+          savedRecord = await this.upsertPushSubscription(serialized);
+        } else {
+          throw err;
+        }
       }
-    } else {
-      const localRecord: PushSubscriptionRecord = {
-        id: `push-${Date.now()}`,
-        userId,
-        endpoint,
+
+      return {
+        mode: 'web-push',
+        endpoint: savedRecord.endpoint,
         deviceLabel,
-        platform,
-        isActive: true,
-        lastUsedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
+        record: savedRecord,
       };
-      const existing = readLocalSubs(userId).filter((s) => s.endpoint !== endpoint);
-      writeLocalSubs(userId, [localRecord, ...existing]);
     }
 
-    return { mode: 'web-push', endpoint, deviceLabel };
+    const localRecord: PushSubscriptionRecord = {
+      id: `push-${Date.now()}`,
+      userId: authUserId,
+      endpoint: serialized.endpoint,
+      subscription: serialized,
+      deviceLabel,
+      platform,
+      isCurrentDevice: true,
+      isActive: true,
+      lastUsedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+    const existing = readLocalSubs(authUserId).filter((s) => s.endpoint !== serialized.endpoint);
+    writeLocalSubs(authUserId, [localRecord, ...existing]);
+
+    return {
+      mode: 'web-push',
+      endpoint: serialized.endpoint,
+      deviceLabel,
+      record: localRecord,
+    };
   },
 
-  async unsubscribeDevice(userId: string, subscriptionId?: string): Promise<void> {
+  async unsubscribeDevice(userId: string, subscriptionId?: string, endpointHint?: string): Promise<void> {
     const activeBrowserSub = await getActiveBrowserPushSubscription();
-    const endpointToRemove = activeBrowserSub?.endpoint;
+    const browserEndpoint = activeBrowserSub?.endpoint || null;
+    const targetEndpoint = endpointHint || (!subscriptionId ? browserEndpoint : null);
 
-    if (!subscriptionId && activeBrowserSub) {
+    // Unsubscribe the browser PushManager whenever removing the current device's subscription
+    if (
+      activeBrowserSub &&
+      (!subscriptionId || (targetEndpoint && targetEndpoint === browserEndpoint))
+    ) {
       await activeBrowserSub.unsubscribe().catch(() => false);
     }
 
     if (isSupabaseConfigured && supabase) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
       if (subscriptionId) {
-        await supabase
+        const { error } = await supabase
           .from('push_subscriptions')
           .delete()
-          .eq('user_id', userId)
+          .eq('user_id', authUserId)
           .eq('id', subscriptionId);
-      } else if (endpointToRemove) {
-        await supabase
+        if (error) {
+          throw new Error(`Unable to remove push subscription: ${error.message}`);
+        }
+      } else if (targetEndpoint) {
+        const { error } = await supabase
           .from('push_subscriptions')
           .delete()
-          .eq('user_id', userId)
-          .eq('endpoint', endpointToRemove);
+          .eq('user_id', authUserId)
+          .eq('endpoint', targetEndpoint);
+        if (error) {
+          throw new Error(`Unable to remove push subscription: ${error.message}`);
+        }
       }
     }
 
     const remaining = readLocalSubs(userId).filter((s) =>
-      subscriptionId ? s.id !== subscriptionId : s.endpoint !== endpointToRemove
+      subscriptionId ? s.id !== subscriptionId : s.endpoint !== targetEndpoint
     );
     writeLocalSubs(userId, remaining);
+  },
+
+  /**
+   * Unsubscribes the browser and removes all stored push subscriptions for the
+   * authenticated user when notifications are disabled.
+   */
+  async disablePushNotifications(userId: string): Promise<void> {
+    const activeBrowserSub = await getActiveBrowserPushSubscription();
+    if (activeBrowserSub) {
+      await activeBrowserSub.unsubscribe().catch(() => false);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
+      const { error } = await supabase
+        .from('push_subscriptions')
+        .delete()
+        .eq('user_id', authUserId);
+
+      if (error) {
+        throw new Error(`Unable to remove push subscriptions: ${error.message}`);
+      }
+    }
+
+    writeLocalSubs(userId, []);
   },
 
   async sendTestNotification(sampleMeeting?: Meeting): Promise<{
@@ -547,7 +869,13 @@ export const pushNotificationService = {
     defaultIntervals: readonly number[],
     timeZone: string
   ): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (
+      !isSupabaseConfigured ||
+      !supabase ||
+      unavailableOptionalTables.has('scheduled_notifications')
+    ) {
+      return;
+    }
 
     const desired = buildScheduledNotificationsForMeeting(meeting, defaultIntervals, timeZone);
 
@@ -558,6 +886,9 @@ export const pushNotificationService = {
       .eq('meeting_id', meeting.id);
 
     if (fetchError) {
+      if (isTableMissingError(fetchError)) {
+        unavailableOptionalTables.add('scheduled_notifications');
+      }
       return;
     }
 
@@ -587,6 +918,7 @@ export const pushNotificationService = {
         scheduled_for: item.scheduledFor,
         status: 'pending',
         attempts: 0,
+        sent_at: null,
         last_error: null,
       }));
       await supabase
@@ -600,7 +932,13 @@ export const pushNotificationService = {
     defaultIntervals: readonly number[],
     timeZone: string
   ): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (
+      !isSupabaseConfigured ||
+      !supabase ||
+      unavailableOptionalTables.has('scheduled_notifications')
+    ) {
+      return;
+    }
     await Promise.all(
       meetings
         .filter((m) => m.status === 'Scheduled')
