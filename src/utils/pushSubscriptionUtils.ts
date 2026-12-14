@@ -140,3 +140,100 @@ export function inferDeviceLabelFromEndpoint(endpoint: string): {
     return { deviceLabel: 'Web Push Device', platform: 'web' };
   }
 }
+
+export const PUSH_SUBSCRIPTION_SELECT_ALL =
+  'id, user_id, endpoint, subscription, p256dh, auth, device_label, platform, is_active, last_used_at, created_at, updated_at';
+
+export const PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT =
+  'id, user_id, endpoint, subscription, p256dh, auth, device_label, is_active, last_used_at, created_at, updated_at';
+
+export interface PushSubscriptionDbRow {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  subscription?: SerializedPushSubscription | null;
+  p256dh?: string | null;
+  auth?: string | null;
+  device_label?: string | null;
+  platform?: string | null;
+  is_active?: boolean | null;
+  last_used_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface PushSubscriptionDbWritePayload {
+  user_id: string;
+  endpoint: string;
+  subscription: SerializedPushSubscription;
+  p256dh: string;
+  auth: string;
+  device_label: string;
+  platform: string;
+  is_active: boolean;
+  last_used_at: string;
+}
+
+export function resolvePushSubscriptionFromRow(
+  row: Pick<PushSubscriptionDbRow, 'endpoint' | 'subscription' | 'p256dh' | 'auth'>
+): SerializedPushSubscription {
+  const rawSub = row.subscription;
+  const endpoint = String(rawSub?.endpoint || row.endpoint || '').trim();
+  const expirationTime =
+    typeof rawSub?.expirationTime === 'number' && Number.isFinite(rawSub.expirationTime)
+      ? rawSub.expirationTime
+      : null;
+  const p256dh = String(rawSub?.keys?.p256dh || row.p256dh || '').trim();
+  const auth = String(rawSub?.keys?.auth || row.auth || '').trim();
+
+  return serializePushSubscription({
+    endpoint,
+    expirationTime,
+    keys: {
+      p256dh,
+      auth,
+    },
+  });
+}
+
+export function buildPushSubscriptionDbPayload(params: {
+  userId: string;
+  subscription: SerializedPushSubscription;
+  deviceLabel?: string | null;
+  platform?: string | null;
+  isActive?: boolean;
+  lastUsedAt?: string;
+}): PushSubscriptionDbWritePayload {
+  const inferred = inferDeviceLabelFromEndpoint(params.subscription.endpoint);
+  const deviceLabel = (params.deviceLabel || '').trim() || inferred.deviceLabel;
+  const platform = (params.platform || '').trim().toLowerCase() || inferred.platform;
+
+  return {
+    user_id: params.userId,
+    endpoint: params.subscription.endpoint,
+    subscription: params.subscription,
+    p256dh: params.subscription.keys.p256dh,
+    auth: params.subscription.keys.auth,
+    device_label: deviceLabel,
+    platform,
+    is_active: params.isActive ?? true,
+    last_used_at: params.lastUsedAt ?? new Date().toISOString(),
+  };
+}
+
+export function isMissingColumnSchemaError(
+  error: { code?: string; message?: string } | null | undefined,
+  columnName?: string
+): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  const isMissingCol =
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the');
+  if (!isMissingCol) return false;
+  if (!columnName) return true;
+  return msg.includes(columnName.toLowerCase());
+}
+

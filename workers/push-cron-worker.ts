@@ -1,7 +1,9 @@
 import {
-  serializePushSubscription,
+  PUSH_SUBSCRIPTION_SELECT_ALL,
+  PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT,
+  resolvePushSubscriptionFromRow,
   validatePushSubscriptionPayload,
-  type SerializedPushSubscription,
+  type PushSubscriptionDbRow,
 } from '../src/utils/pushSubscriptionUtils';
 import { verifyVapidKeyPair } from '../src/utils/vapidValidation';
 import {
@@ -27,12 +29,7 @@ export interface Env {
   CRON_SECRET?: string;
 }
 
-interface PushSubRow {
-  id: string;
-  user_id?: string;
-  endpoint: string;
-  subscription: SerializedPushSubscription | null;
-}
+type PushSubRow = PushSubscriptionDbRow;
 
 interface DueScheduledRow extends ScheduledRowSnapshot {
   id: string;
@@ -169,6 +166,56 @@ async function logDeliverySafe(
   }).catch(() => undefined);
 }
 
+async function fetchActiveUserPushSubscriptions(
+  baseUrl: string,
+  userId: string,
+  apiKey: string,
+  bearerToken: string
+): Promise<{ ok: boolean; status: number; data: PushSubRow[] | null; errorText?: string }> {
+  const baseQuery = `push_subscriptions?user_id=eq.${encodeURIComponent(userId)}&is_active=eq.true`;
+  const primary = await supabaseRest<PushSubRow[]>(
+    baseUrl,
+    `${baseQuery}&select=${encodeURIComponent(PUSH_SUBSCRIPTION_SELECT_ALL)}`,
+    apiKey,
+    bearerToken
+  );
+
+  if (
+    !primary.ok &&
+    primary.errorText &&
+    primary.errorText.toLowerCase().includes('platform') &&
+    (primary.errorText.includes('42703') || primary.errorText.includes('PGRST204'))
+  ) {
+    return supabaseRest<PushSubRow[]>(
+      baseUrl,
+      `${baseQuery}&select=${encodeURIComponent(PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT)}`,
+      apiKey,
+      bearerToken
+    );
+  }
+
+  return primary;
+}
+
+async function touchSubscriptionLastUsed(
+  baseUrl: string,
+  subscriptionId: string,
+  userId: string,
+  apiKey: string,
+  bearerToken: string
+): Promise<void> {
+  await supabaseRest(
+    baseUrl,
+    `push_subscriptions?id=eq.${encodeURIComponent(subscriptionId)}&user_id=eq.${encodeURIComponent(userId)}`,
+    apiKey,
+    bearerToken,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ last_used_at: new Date().toISOString() }),
+    }
+  ).catch(() => undefined);
+}
+
 async function handlePushStatus(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const clientPublicKey = (url.searchParams.get('clientPublicKey') || '').trim();
@@ -276,12 +323,7 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
   const dbApiKey = sb.serviceRoleKey || readApiKey;
   const dbBearer = sb.serviceRoleKey || userJwt;
 
-  const subsRes = await supabaseRest<PushSubRow[]>(
-    sb.url,
-    `push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,endpoint,subscription`,
-    dbApiKey,
-    dbBearer
-  );
+  const subsRes = await fetchActiveUserPushSubscriptions(sb.url, user.id, dbApiKey, dbBearer);
 
   if (!subsRes.ok) {
     return jsonResponse({ ok: false, error: subsRes.errorText || 'Failed to read subscriptions.' }, 500);
@@ -327,10 +369,7 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
   let lastError = '';
 
   for (const sub of subs) {
-    const serialized = serializePushSubscription({
-      ...(sub.subscription || {}),
-      endpoint: sub.subscription?.endpoint || sub.endpoint,
-    });
+    const serialized = resolvePushSubscriptionFromRow(sub);
     const validation = validatePushSubscriptionPayload(serialized);
 
     if (!validation.valid) {
@@ -358,12 +397,15 @@ async function handlePushTest(request: Request, env: Env): Promise<Response> {
 
     if (result.ok) {
       sent += 1;
-      await logDeliverySafe(sb.url, dbApiKey, dbBearer, {
-        user_id: user.id,
-        subscription_id: sub.id,
-        status: 'sent',
-        http_status: result.status,
-      });
+      await Promise.all([
+        touchSubscriptionLastUsed(sb.url, sub.id, user.id, dbApiKey, dbBearer),
+        logDeliverySafe(sb.url, dbApiKey, dbBearer, {
+          user_id: user.id,
+          subscription_id: sub.id,
+          status: 'sent',
+          http_status: result.status,
+        }),
+      ]);
     } else if (result.expired) {
       expired += 1;
       lastError = result.errorText || 'Push subscription expired';
@@ -483,9 +525,9 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<Dispatc
         sb.serviceRoleKey,
         sb.serviceRoleKey
       ),
-      supabaseRest<PushSubRow[]>(
+      fetchActiveUserPushSubscriptions(
         sb.url,
-        `push_subscriptions?user_id=eq.${encodeURIComponent(row.user_id)}&select=id,user_id,endpoint,subscription`,
+        row.user_id,
         sb.serviceRoleKey,
         sb.serviceRoleKey
       ),
@@ -613,10 +655,7 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<Dispatc
     let lastError = '';
 
     for (const sub of subscriptions) {
-      const serialized = serializePushSubscription({
-        ...(sub.subscription || {}),
-        endpoint: sub.subscription?.endpoint || sub.endpoint,
-      });
+      const serialized = resolvePushSubscriptionFromRow(sub);
       const validation = validatePushSubscriptionPayload(serialized);
 
       if (!validation.valid) {
@@ -651,14 +690,23 @@ async function dispatchDuePushNotificationsFromWorker(env: Env): Promise<Dispatc
 
       if (result.ok) {
         delivered = true;
-        await logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
-          user_id: row.user_id,
-          scheduled_notification_id: row.id,
-          subscription_id: sub.id,
-          meeting_id: meeting.id,
-          status: 'sent',
-          http_status: result.status,
-        });
+        await Promise.all([
+          touchSubscriptionLastUsed(
+            sb.url,
+            sub.id,
+            row.user_id,
+            sb.serviceRoleKey,
+            sb.serviceRoleKey
+          ),
+          logDeliverySafe(sb.url, sb.serviceRoleKey, sb.serviceRoleKey, {
+            user_id: row.user_id,
+            scheduled_notification_id: row.id,
+            subscription_id: sub.id,
+            meeting_id: meeting.id,
+            status: 'sent',
+            http_status: result.status,
+          }),
+        ]);
       } else if (result.expired) {
         lastError = result.errorText || 'Subscription expired';
         await supabaseRest(

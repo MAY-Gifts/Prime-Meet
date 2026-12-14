@@ -171,8 +171,11 @@ export function SettingsPage() {
   const [subscriptions, setSubscriptions] = useState<PushSubscriptionRecord[]>([]);
   const [deliveryLogs, setDeliveryLogs] = useState<NotificationDeliveryLog[]>([]);
   const [loadingPushSubs, setLoadingPushSubs] = useState(false);
-  const [pushAction, setPushAction] = useState<'idle' | 'subscribing' | 'disabling' | 'testing' | 'removing'>('idle');
+  const [pushAction, setPushAction] = useState<
+    'idle' | 'subscribing' | 'disabling' | 'testing' | 'removing' | 'deactivating' | 'cleaning'
+  >('idle');
   const [removingSubId, setRemovingSubId] = useState<string | null>(null);
+  const [deactivatingSubId, setDeactivatingSubId] = useState<string | null>(null);
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushErrorMsg, setPushErrorMsg] = useState<string | null>(null);
   const pushBusy = pushAction !== 'idle';
@@ -423,12 +426,32 @@ export function SettingsPage() {
         }),
       ]);
       await loadPushDetails();
-      setPushStatusMsg('Push notifications disabled and device subscriptions removed.');
+      setPushStatusMsg('Push notifications disabled and active devices deactivated.');
     } catch (err) {
       setPushErrorMsg(
-        err instanceof Error ? err.message : 'Unable to remove push subscriptions.'
+        err instanceof Error ? err.message : 'Unable to deactivate push subscriptions.'
       );
     } finally {
+      setPushAction('idle');
+    }
+  };
+
+  const handleDeactivateSubscription = async (subId?: string, endpoint?: string) => {
+    if (!user) return;
+    setPushAction('deactivating');
+    setDeactivatingSubId(subId ?? null);
+    setPushErrorMsg(null);
+    setPushStatusMsg(null);
+    try {
+      await pushNotificationService.deactivateDevice(user.id, subId, endpoint);
+      await loadPushDetails();
+      setPushStatusMsg('Device subscription deactivated (retained in history as inactive).');
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Unable to deactivate device subscription.'
+      );
+    } finally {
+      setDeactivatingSubId(null);
       setPushAction('idle');
     }
   };
@@ -442,11 +465,33 @@ export function SettingsPage() {
     try {
       await pushNotificationService.unsubscribeDevice(user.id, subId, endpoint);
       await loadPushDetails();
-      setPushStatusMsg('Device push subscription removed.');
+      setPushStatusMsg('Device push subscription permanently removed.');
     } catch (err) {
       setPushErrorMsg(err instanceof Error ? err.message : 'Unable to remove device subscription.');
     } finally {
       setRemovingSubId(null);
+      setPushAction('idle');
+    }
+  };
+
+  const handleCleanupInactive = async () => {
+    if (!user) return;
+    setPushAction('cleaning');
+    setPushErrorMsg(null);
+    setPushStatusMsg(null);
+    try {
+      const removedCount = await pushNotificationService.cleanupInactiveSubscriptions(user.id);
+      await loadPushDetails();
+      setPushStatusMsg(
+        removedCount > 0
+          ? `Cleaned up ${removedCount} inactive push subscription${removedCount === 1 ? '' : 's'}.`
+          : 'No inactive push subscriptions found to clean up.'
+      );
+    } catch (err) {
+      setPushErrorMsg(
+        err instanceof Error ? err.message : 'Unable to clean up inactive subscriptions.'
+      );
+    } finally {
       setPushAction('idle');
     }
   };
@@ -885,15 +930,25 @@ export function SettingsPage() {
 
             {/* Registered Devices */}
             <div className="border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Registered Push Devices ({subscriptions.length})
                 </p>
-                {loadingPushSubs && (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Loading subscriptions...
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {loadingPushSubs && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Loading subscriptions...
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={() => void handleCleanupInactive()}
+                    className="text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    {pushAction === 'cleaning' ? 'Cleaning...' : 'Clean up inactive'}
+                  </button>
+                </div>
               </div>
 
               {subscriptions.length > 0 ? (
@@ -901,13 +956,16 @@ export function SettingsPage() {
                   {subscriptions.map((sub) => (
                     <li
                       key={sub.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                      className="flex flex-col gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <p className="truncate font-medium text-slate-900 dark:text-white">
                             {sub.deviceLabel}
                           </p>
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            {sub.platform || 'web'}
+                          </span>
                           {sub.isCurrentDevice && (
                             <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                               This device
@@ -917,15 +975,30 @@ export function SettingsPage() {
                         <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
                           {sub.endpoint.slice(0, 52)}...
                         </p>
+                        {sub.lastUsedAt && (
+                          <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums dark:text-slate-500">
+                            Last active {new Date(sub.lastUsedAt).toLocaleString()}
+                          </p>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        disabled={pushBusy}
-                        onClick={() => void handleRemoveSubscription(sub.id, sub.endpoint)}
-                        className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-950/50"
-                      >
-                        {removingSubId === sub.id ? 'Removing...' : 'Remove'}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={pushBusy}
+                          onClick={() => void handleDeactivateSubscription(sub.id, sub.endpoint)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {deactivatingSubId === sub.id ? 'Deactivating...' : 'Deactivate'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pushBusy}
+                          onClick={() => void handleRemoveSubscription(sub.id, sub.endpoint)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-950/50"
+                        >
+                          {removingSubId === sub.id ? 'Removing...' : 'Remove'}
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>

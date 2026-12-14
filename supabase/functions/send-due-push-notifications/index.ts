@@ -227,8 +227,9 @@ Deno.serve(async (req) => {
         .maybeSingle(),
       adminClient
         .from('push_subscriptions')
-        .select('id, endpoint, subscription')
-        .eq('user_id', row.user_id),
+        .select('id, endpoint, subscription, p256dh, auth, device_label, is_active, last_used_at')
+        .eq('user_id', row.user_id)
+        .eq('is_active', true),
     ]);
 
     const tz = profile?.timezone || 'UTC';
@@ -353,8 +354,8 @@ Deno.serve(async (req) => {
         keys?: { p256dh?: string; auth?: string };
       };
       const endpoint = subObj.endpoint || sub.endpoint;
-      const p256dh = subObj.keys?.p256dh || '';
-      const authKey = subObj.keys?.auth || '';
+      const p256dh = subObj.keys?.p256dh || (sub.p256dh as string | null) || '';
+      const authKey = subObj.keys?.auth || (sub.auth as string | null) || '';
 
       if (!endpoint || !p256dh || !authKey) {
         await adminClient.from('push_subscriptions').delete().eq('id', sub.id).eq('user_id', row.user_id);
@@ -369,14 +370,21 @@ Deno.serve(async (req) => {
 
       if (result.ok) {
         deliveredToAnyDevice = true;
-        await adminClient.from('notification_delivery_logs').insert({
-          user_id: row.user_id,
-          scheduled_notification_id: row.id,
-          subscription_id: sub.id,
-          meeting_id: meeting.id,
-          status: 'sent',
-          http_status: result.status,
-        });
+        await Promise.all([
+          adminClient
+            .from('push_subscriptions')
+            .update({ last_used_at: new Date().toISOString() })
+            .eq('id', sub.id)
+            .eq('user_id', row.user_id),
+          adminClient.from('notification_delivery_logs').insert({
+            user_id: row.user_id,
+            scheduled_notification_id: row.id,
+            subscription_id: sub.id,
+            meeting_id: meeting.id,
+            status: 'sent',
+            http_status: result.status,
+          }),
+        ]);
       } else if (result.expired) {
         await adminClient
           .from('push_subscriptions')

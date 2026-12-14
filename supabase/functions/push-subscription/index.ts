@@ -76,6 +76,32 @@ Deno.serve(async (req) => {
 
   const action = String(body.action || '');
 
+function inferDeviceInfoFromEndpoint(endpoint: string): { deviceLabel: string; platform: string } {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    if (host.includes('fcm.googleapis.com') || host.includes('android.googleapis.com')) {
+      return { deviceLabel: 'Chrome / Edge Push Device', platform: 'fcm' };
+    }
+    if (host.includes('push.apple.com')) {
+      return { deviceLabel: 'Apple Safari Push Device', platform: 'apns' };
+    }
+    if (host.includes('mozilla.com')) {
+      return { deviceLabel: 'Firefox Push Device', platform: 'mozilla' };
+    }
+    if (host.includes('notify.windows.com')) {
+      return { deviceLabel: 'Windows Push Device', platform: 'wns' };
+    }
+    return { deviceLabel: `Push Device (${host})`, platform: 'web' };
+  } catch {
+    return { deviceLabel: 'Web Push Device', platform: 'web' };
+  }
+}
+
+const SELECT_ALL =
+  'id, user_id, endpoint, subscription, p256dh, auth, device_label, platform, is_active, last_used_at, created_at, updated_at';
+const SELECT_LEGACY =
+  'id, user_id, endpoint, subscription, p256dh, auth, device_label, is_active, last_used_at, created_at, updated_at';
+
   if (action === 'register') {
     const rawSub = (body.subscription && typeof body.subscription === 'object'
       ? body.subscription
@@ -105,6 +131,12 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Missing subscription encryption keys.' }, 400);
     }
 
+    const inferred = inferDeviceInfoFromEndpoint(endpoint);
+    const deviceLabel = String(body.deviceLabel || body.device_label || '').trim() || inferred.deviceLabel;
+    const platform =
+      String(body.platform || '').trim().toLowerCase() || inferred.platform;
+    const nowIso = new Date().toISOString();
+
     const serializedSubscription = {
       endpoint,
       expirationTime,
@@ -114,31 +146,58 @@ Deno.serve(async (req) => {
       },
     };
 
-    const { data, error } = await adminClient
+    const fullPayload = {
+      user_id: user.id,
+      endpoint,
+      subscription: serializedSubscription,
+      p256dh,
+      auth: authSecret,
+      device_label: deviceLabel,
+      platform,
+      is_active: true,
+      last_used_at: nowIso,
+    };
+
+    let upsertRes = await adminClient
       .from('push_subscriptions')
-      .upsert(
-        {
-          user_id: user.id,
-          endpoint,
-          subscription: serializedSubscription,
-        },
-        { onConflict: 'endpoint' }
-      )
-      .select('id, user_id, endpoint, subscription, created_at, updated_at')
+      .upsert(fullPayload, { onConflict: 'endpoint' })
+      .select(SELECT_ALL)
       .single();
 
-    if (error) {
-      return jsonResponse({ error: error.message }, 500);
+    if (
+      upsertRes.error &&
+      (upsertRes.error.code === '42703' ||
+        upsertRes.error.code === 'PGRST204' ||
+        upsertRes.error.message.toLowerCase().includes('platform'))
+    ) {
+      const { platform: _ignored, ...legacyPayload } = fullPayload;
+      upsertRes = await adminClient
+        .from('push_subscriptions')
+        .upsert(legacyPayload, { onConflict: 'endpoint' })
+        .select(SELECT_LEGACY)
+        .single();
     }
 
-    return jsonResponse({ ok: true, subscription: data });
+    if (upsertRes.error) {
+      return jsonResponse({ error: upsertRes.error.message }, 500);
+    }
+
+    return jsonResponse({ ok: true, subscription: upsertRes.data });
   }
 
   if (action === 'unregister') {
     const endpoint = String(body.endpoint || '').trim();
     const subscriptionId = String(body.subscriptionId || '').trim();
+    const mode = String(body.mode || 'deactivate').trim().toLowerCase();
 
-    let query = adminClient.from('push_subscriptions').delete().eq('user_id', user.id);
+    let query =
+      mode === 'delete'
+        ? adminClient.from('push_subscriptions').delete().eq('user_id', user.id)
+        : adminClient
+            .from('push_subscriptions')
+            .update({ is_active: false })
+            .eq('user_id', user.id);
+
     if (subscriptionId) {
       query = query.eq('id', subscriptionId);
     } else if (endpoint) {
@@ -172,8 +231,9 @@ Deno.serve(async (req) => {
 
     const { data: subs, error: subsError } = await adminClient
       .from('push_subscriptions')
-      .select('id, endpoint, subscription')
-      .eq('user_id', user.id);
+      .select('id, endpoint, subscription, p256dh, auth, device_label, is_active, last_used_at')
+      .eq('user_id', user.id)
+      .eq('is_active', true);
 
     if (subsError) {
       return jsonResponse({ error: subsError.message }, 500);
@@ -204,8 +264,8 @@ Deno.serve(async (req) => {
         keys?: { p256dh?: string; auth?: string };
       };
       const endpoint = subObj.endpoint || sub.endpoint;
-      const p256dh = subObj.keys?.p256dh || '';
-      const authKey = subObj.keys?.auth || '';
+      const p256dh = subObj.keys?.p256dh || (sub.p256dh as string | null) || '';
+      const authKey = subObj.keys?.auth || (sub.auth as string | null) || '';
 
       if (!endpoint || !p256dh || !authKey) {
         expired += 1;
@@ -221,6 +281,11 @@ Deno.serve(async (req) => {
 
       if (result.ok) {
         sent += 1;
+        await adminClient
+          .from('push_subscriptions')
+          .update({ last_used_at: new Date().toISOString() })
+          .eq('id', sub.id)
+          .eq('user_id', user.id);
       } else if (result.expired) {
         expired += 1;
         await adminClient

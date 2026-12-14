@@ -1,9 +1,9 @@
 # PrimeMeet Supabase & Cloudflare Worker Web Push Setup
 
 ## 1. Database Schema & Migrations
-1. Run `/supabase/schema.sql` in your Supabase **SQL Editor** for initial setup.
-2. Run `/supabase/migrations/20261214_primemeet_pwa_push.sql` in the Supabase **SQL Editor** to provision:
-   - `push_subscriptions`
+1. Run `/supabase/schema.sql` in your Supabase **SQL Editor** for initial core tables (`profiles`, `meetings`, `reminders`, etc.).
+2. Run `/supabase/migrations/20261214_primemeet_pwa_push.sql` (single consolidated, idempotent migration) in the Supabase **SQL Editor** to reconcile and provision:
+   - `push_subscriptions` (12 reconciled columns: `id`, `user_id`, `endpoint`, `subscription`, `p256dh`, `auth`, `device_label`, `platform`, `is_active`, `last_used_at`, `created_at`, `updated_at`, plus RLS, grants, and `NOTIFY pgrst, 'reload schema'`)
    - `notification_preferences`
    - `scheduled_notifications`
    - `notification_delivery_logs`

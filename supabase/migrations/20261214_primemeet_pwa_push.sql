@@ -1,8 +1,20 @@
--- PrimeMeet 2.0: Cross-Platform PWA & Native Web Push Notification Architecture
+-- PrimeMeet 2.0: Consolidated Push Notification Schema Reconciliation & PWA Push Architecture
 -- Migration: 20261214_primemeet_pwa_push.sql
--- Safe to run multiple times (idempotent).
+-- Safe & idempotent: preserves all existing push_subscriptions rows and user data.
+-- Run in Supabase SQL Editor.
 
 create extension if not exists "pgcrypto";
+
+-- 0. Ensure shared updated_at trigger helper exists (self-contained)
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
 
 -- 1. Extend public.meetings with optional multi-interval push overrides
 alter table public.meetings
@@ -19,15 +31,141 @@ exception
   when duplicate_object then null;
 end $$;
 
--- 2. Push Subscriptions (Multi-device Web Push endpoints per authenticated user)
+-- 2. Reconcile public.push_subscriptions in place (DO NOT drop or recreate)
 create table if not exists public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   endpoint text not null unique check (endpoint ~* '^https://'),
-  subscription jsonb not null,
+  subscription jsonb not null default '{}'::jsonb,
+  p256dh text not null default '',
+  auth text not null default '',
+  device_label text not null default 'Web Push Device',
+  platform text not null default 'web',
+  is_active boolean not null default true,
+  last_used_at timestamptz default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Add any missing columns safely without disturbing existing rows
+alter table public.push_subscriptions
+  add column if not exists subscription jsonb;
+alter table public.push_subscriptions
+  add column if not exists p256dh text;
+alter table public.push_subscriptions
+  add column if not exists auth text;
+alter table public.push_subscriptions
+  add column if not exists device_label text;
+alter table public.push_subscriptions
+  add column if not exists platform text;
+alter table public.push_subscriptions
+  add column if not exists is_active boolean;
+alter table public.push_subscriptions
+  add column if not exists last_used_at timestamptz;
+alter table public.push_subscriptions
+  add column if not exists created_at timestamptz;
+alter table public.push_subscriptions
+  add column if not exists updated_at timestamptz;
+
+-- Backfill existing records cleanly before tightening defaults/NOT NULL
+update public.push_subscriptions
+set
+  p256dh = coalesce(
+    nullif(p256dh, ''),
+    nullif(subscription->'keys'->>'p256dh', ''),
+    ''
+  ),
+  auth = coalesce(
+    nullif(auth, ''),
+    nullif(subscription->'keys'->>'auth', ''),
+    ''
+  ),
+  subscription = case
+    when subscription is null or subscription = '{}'::jsonb then
+      jsonb_build_object(
+        'endpoint', endpoint,
+        'expirationTime', null,
+        'keys', jsonb_build_object(
+          'p256dh', coalesce(nullif(p256dh, ''), ''),
+          'auth', coalesce(nullif(auth, ''), '')
+        )
+      )
+    else subscription
+  end,
+  device_label = coalesce(
+    nullif(trim(device_label), ''),
+    case
+      when endpoint ilike '%fcm.googleapis.com%' or endpoint ilike '%updates.push.services.mozilla.com%' then
+        case
+          when endpoint ilike '%fcm.googleapis.com%' then 'Chrome / Edge Push Device'
+          else 'Firefox Push Device'
+        end
+      when endpoint ilike '%web.push.apple.com%' or endpoint ilike '%push.apple.com%' then 'Apple Safari Push Device'
+      when endpoint ilike '%notify.windows.com%' then 'Windows Push Device'
+      else 'Web Push Device'
+    end
+  ),
+  platform = coalesce(
+    nullif(trim(platform), ''),
+    case
+      when endpoint ilike '%fcm.googleapis.com%' then 'fcm'
+      when endpoint ilike '%web.push.apple.com%' or endpoint ilike '%push.apple.com%' then 'apns'
+      when endpoint ilike '%updates.push.services.mozilla.com%' then 'mozilla'
+      when endpoint ilike '%notify.windows.com%' then 'wns'
+      else 'web'
+    end
+  ),
+  is_active = coalesce(is_active, true),
+  last_used_at = coalesce(last_used_at, updated_at, created_at, now()),
+  created_at = coalesce(created_at, now()),
+  updated_at = coalesce(updated_at, created_at, now());
+
+-- Apply consistent column defaults and non-null guarantees
+alter table public.push_subscriptions
+  alter column subscription set default '{}'::jsonb,
+  alter column subscription set not null,
+  alter column p256dh set default '',
+  alter column p256dh set not null,
+  alter column auth set default '',
+  alter column auth set not null,
+  alter column device_label set default 'Web Push Device',
+  alter column device_label set not null,
+  alter column platform set default 'web',
+  alter column platform set not null,
+  alter column is_active set default true,
+  alter column is_active set not null,
+  alter column last_used_at set default now(),
+  alter column created_at set default now(),
+  alter column created_at set not null,
+  alter column updated_at set default now(),
+  alter column updated_at set not null;
+
+-- Ensure unique endpoint constraint/index for upsert(onConflict: 'endpoint')
+do $$ begin
+  if not exists (
+    select 1
+    from pg_constraint c
+    join pg_class t on t.oid = c.conrelid
+    join pg_namespace n on n.oid = t.relnamespace
+    where n.nspname = 'public'
+      and t.relname = 'push_subscriptions'
+      and c.contype in ('u', 'p')
+      and pg_get_constraintdef(c.oid) ~* '\(endpoint\)'
+  ) then
+    alter table public.push_subscriptions
+      add constraint uq_push_subscriptions_endpoint unique (endpoint);
+  end if;
+exception
+  when duplicate_table or duplicate_object then null;
+end $$;
+
+do $$ begin
+  alter table public.push_subscriptions
+    add constraint chk_push_subscriptions_endpoint_https
+    check (endpoint ~* '^https://');
+exception
+  when duplicate_object then null;
+end $$;
 
 -- 3. Notification Preferences (Per-user reminder intervals & channels)
 create table if not exists public.notification_preferences (
@@ -76,6 +214,9 @@ create table if not exists public.notification_delivery_logs (
 -- 6. Performance Indexes
 create index if not exists idx_push_subscriptions_user
   on public.push_subscriptions (user_id, created_at desc);
+
+create index if not exists idx_push_subscriptions_user_active
+  on public.push_subscriptions (user_id, is_active, created_at desc);
 
 create index if not exists idx_scheduled_notifications_due
   on public.scheduled_notifications (status, scheduled_for);
@@ -202,5 +343,24 @@ drop policy if exists "Users can view own delivery logs" on public.notification_
 create policy "Users can view own delivery logs"
   on public.notification_delivery_logs for select
   using (auth.uid() = user_id);
+
+-- 10. Verify Data API Permissions & Reload PostgREST Schema Cache
+grant usage on schema public to anon, authenticated, service_role;
+
+revoke all on public.push_subscriptions from anon;
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
+grant all on public.push_subscriptions to service_role;
+
+revoke all on public.notification_preferences from anon;
+grant select, insert, update, delete on public.notification_preferences to authenticated;
+grant all on public.notification_preferences to service_role;
+
+revoke all on public.scheduled_notifications from anon;
+grant select, insert, update, delete on public.scheduled_notifications to authenticated;
+grant all on public.scheduled_notifications to service_role;
+
+revoke all on public.notification_delivery_logs from anon;
+grant select on public.notification_delivery_logs to authenticated;
+grant all on public.notification_delivery_logs to service_role;
 
 notify pgrst, 'reload schema';

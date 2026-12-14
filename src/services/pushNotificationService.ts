@@ -13,9 +13,15 @@ import {
   type ExistingScheduledNotificationRow,
 } from '../utils/pushScheduling';
 import {
+  PUSH_SUBSCRIPTION_SELECT_ALL,
+  PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT,
+  buildPushSubscriptionDbPayload,
   inferDeviceLabelFromEndpoint,
+  isMissingColumnSchemaError,
+  resolvePushSubscriptionFromRow,
   serializePushSubscription,
   validatePushSubscriptionPayload,
+  type PushSubscriptionDbRow,
   type PushSubscriptionLike,
   type SerializedPushSubscription,
 } from '../utils/pushSubscriptionUtils';
@@ -31,6 +37,8 @@ const DEVICE_LABELS_KEY = 'primemeet_push_device_labels';
 
 // Avoid repeated 404 network calls during a session if optional companion tables haven't been migrated yet
 const unavailableOptionalTables = new Set<string>();
+// Tracks if the consolidated migration adding `platform` has not yet been applied in SQL Editor
+let platformColumnUnavailable = false;
 
 function isTableMissingError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
@@ -323,35 +331,40 @@ export async function getActiveBrowserPushSubscription(): Promise<PushSubscripti
   }
 }
 
-interface SupabasePushRow {
-  id: string;
-  user_id: string;
-  endpoint: string;
-  subscription: SerializedPushSubscription | null;
-  created_at: string;
-  updated_at?: string;
+function getPushSelectColumns(): string {
+  return platformColumnUnavailable
+    ? PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT
+    : PUSH_SUBSCRIPTION_SELECT_ALL;
 }
 
 function mapRowToRecord(
-  row: SupabasePushRow,
+  row: PushSubscriptionDbRow,
   currentBrowserEndpoint?: string | null
 ): PushSubscriptionRecord {
   const isCurrentDevice = Boolean(currentBrowserEndpoint && row.endpoint === currentBrowserEndpoint);
   const localLabel = getLocalDeviceLabel(row.endpoint);
   const inferred = inferDeviceLabelFromEndpoint(row.endpoint);
   const currentInfo = isCurrentDevice ? detectDeviceInfo() : null;
+  const resolvedSub = resolvePushSubscriptionFromRow(row);
 
   return {
     id: String(row.id),
     userId: String(row.user_id),
     endpoint: String(row.endpoint),
-    subscription: row.subscription ?? null,
+    subscription: resolvedSub,
     deviceLabel:
-      currentInfo?.deviceLabel || localLabel?.deviceLabel || inferred.deviceLabel,
-    platform: currentInfo?.platform || localLabel?.platform || inferred.platform,
+      (row.device_label || '').trim() ||
+      currentInfo?.deviceLabel ||
+      localLabel?.deviceLabel ||
+      inferred.deviceLabel,
+    platform:
+      (row.platform || '').trim() ||
+      currentInfo?.platform ||
+      localLabel?.platform ||
+      inferred.platform,
     isCurrentDevice,
-    isActive: true,
-    lastUsedAt: row.updated_at ? String(row.updated_at) : null,
+    isActive: row.is_active ?? true,
+    lastUsedAt: row.last_used_at ? String(row.last_used_at) : row.updated_at ? String(row.updated_at) : null,
     createdAt: String(row.created_at),
     updatedAt: row.updated_at ? String(row.updated_at) : undefined,
   };
@@ -436,26 +449,39 @@ export const pushNotificationService = {
 
     if (isSupabaseConfigured && supabase) {
       const authUserId = await getAuthenticatedSupabaseUserId();
-      const { data, error } = await supabase
+      const primaryRes = await supabase
         .from('push_subscriptions')
-        .select('id, user_id, endpoint, subscription, created_at, updated_at')
+        .select(getPushSelectColumns())
         .eq('user_id', authUserId)
-        .order('created_at', { ascending: false });
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .returns<PushSubscriptionDbRow[]>();
 
-      if (error) {
-        throw new Error(`Unable to load push subscriptions: ${error.message}`);
+      let rows: PushSubscriptionDbRow[] | null = primaryRes.data;
+      let queryError = primaryRes.error;
+
+      if (queryError && isMissingColumnSchemaError(queryError, 'platform')) {
+        platformColumnUnavailable = true;
+        const fallbackRes = await supabase
+          .from('push_subscriptions')
+          .select(PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT)
+          .eq('user_id', authUserId)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .returns<PushSubscriptionDbRow[]>();
+        rows = fallbackRes.data;
+        queryError = fallbackRes.error;
+      }
+
+      if (queryError) {
+        throw new Error(`Unable to load push subscriptions: ${queryError.message}`);
       }
 
       const validRecords: PushSubscriptionRecord[] = [];
       const invalidIds: string[] = [];
 
-      for (const row of (data ?? []) as SupabasePushRow[]) {
-        const subPayload = row.subscription
-          ? serializePushSubscription({
-              ...row.subscription,
-              endpoint: row.subscription.endpoint || row.endpoint,
-            })
-          : null;
+      for (const row of rows ?? []) {
+        const subPayload = resolvePushSubscriptionFromRow(row);
         const validation = validatePushSubscriptionPayload(subPayload);
 
         if (!validation.valid) {
@@ -478,7 +504,7 @@ export const pushNotificationService = {
       return validRecords;
     }
 
-    return readLocalSubs(userId);
+    return readLocalSubs(userId).filter((s) => s.isActive);
   },
 
   async listDeliveryLogs(userId: string): Promise<NotificationDeliveryLog[]> {
@@ -515,12 +541,13 @@ export const pushNotificationService = {
   },
 
   /**
-   * Validates and upserts a complete serialized browser PushSubscription into
-   * public.push_subscriptions using the live authenticated Supabase user ID
-   * and endpoint-based upsert conflict handling.
+   * Validates and upserts a complete browser PushSubscription into
+   * public.push_subscriptions using the live authenticated Supabase user ID,
+   * endpoint-based conflict handling, and complete relational + JSONB columns.
    */
   async upsertPushSubscription(
-    subscriptionInput: PushSubscriptionLike
+    subscriptionInput: PushSubscriptionLike,
+    metadata?: { deviceLabel?: string; platform?: string }
   ): Promise<PushSubscriptionRecord> {
     const serialized = serializePushSubscription(subscriptionInput);
     const validation = validatePushSubscriptionPayload(serialized);
@@ -534,57 +561,77 @@ export const pushNotificationService = {
     }
 
     const authUserId = await getAuthenticatedSupabaseUserId();
-
-    const payload = {
-      user_id: authUserId,
-      endpoint: serialized.endpoint,
+    const detected = typeof navigator !== 'undefined' ? detectDeviceInfo() : null;
+    const fullPayload = buildPushSubscriptionDbPayload({
+      userId: authUserId,
       subscription: serialized,
+      deviceLabel: metadata?.deviceLabel ?? detected?.deviceLabel,
+      platform: metadata?.platform ?? detected?.platform,
+      isActive: true,
+      lastUsedAt: new Date().toISOString(),
+    });
+
+    const executeUpsert = async (includePlatform: boolean) => {
+      const writePayload: Record<string, unknown> = includePlatform
+        ? fullPayload
+        : (() => {
+            const { platform: _ignored, ...rest } = fullPayload;
+            return rest;
+          })();
+      const selectCols = includePlatform
+        ? PUSH_SUBSCRIPTION_SELECT_ALL
+        : PUSH_SUBSCRIPTION_SELECT_LEGACY_COMPAT;
+
+      let res = await supabase!
+        .from('push_subscriptions')
+        .upsert(writePayload, { onConflict: 'endpoint' })
+        .select(selectCols)
+        .single();
+
+      if (res.error && isOnConflictMismatchError(res.error)) {
+        res = await supabase!
+          .from('push_subscriptions')
+          .upsert(writePayload, { onConflict: 'user_id,endpoint' })
+          .select(selectCols)
+          .single();
+      }
+
+      if (res.error && isOnConflictMismatchError(res.error)) {
+        const existing = await supabase!
+          .from('push_subscriptions')
+          .select('id')
+          .eq('user_id', authUserId)
+          .eq('endpoint', serialized.endpoint)
+          .maybeSingle();
+
+        if (existing.error) return { data: null, error: existing.error };
+
+        if (existing.data?.id) {
+          const { user_id: _uid, endpoint: _ep, ...updateFields } = writePayload;
+          res = await supabase!
+            .from('push_subscriptions')
+            .update(updateFields)
+            .eq('id', existing.data.id)
+            .eq('user_id', authUserId)
+            .select(selectCols)
+            .single();
+        } else {
+          res = await supabase!
+            .from('push_subscriptions')
+            .insert(writePayload)
+            .select(selectCols)
+            .single();
+        }
+      }
+
+      return res;
     };
 
-    // Prefer endpoint-based upsert
-    let result = await supabase
-      .from('push_subscriptions')
-      .upsert(payload, { onConflict: 'endpoint' })
-      .select('id, user_id, endpoint, subscription, created_at, updated_at')
-      .single();
+    let result = await executeUpsert(!platformColumnUnavailable);
 
-    // Support composite unique (user_id, endpoint) if configured in schema
-    if (result.error && isOnConflictMismatchError(result.error)) {
-      result = await supabase
-        .from('push_subscriptions')
-        .upsert(payload, { onConflict: 'user_id,endpoint' })
-        .select('id, user_id, endpoint, subscription, created_at, updated_at')
-        .single();
-    }
-
-    // Fallback manual update/insert by (user_id, endpoint) if no unique index matches ON CONFLICT
-    if (result.error && isOnConflictMismatchError(result.error)) {
-      const existing = await supabase
-        .from('push_subscriptions')
-        .select('id')
-        .eq('user_id', authUserId)
-        .eq('endpoint', serialized.endpoint)
-        .maybeSingle();
-
-      if (existing.error) {
-        throw new Error(`Unable to register push subscription: ${existing.error.message}`);
-      }
-
-      if (existing.data?.id) {
-        result = await supabase
-          .from('push_subscriptions')
-          .update({ subscription: serialized })
-          .eq('id', existing.data.id)
-          .eq('user_id', authUserId)
-          .select('id, user_id, endpoint, subscription, created_at, updated_at')
-          .single();
-      } else {
-        result = await supabase
-          .from('push_subscriptions')
-          .insert(payload)
-          .select('id, user_id, endpoint, subscription, created_at, updated_at')
-          .single();
-      }
+    if (result.error && isMissingColumnSchemaError(result.error, 'platform')) {
+      platformColumnUnavailable = true;
+      result = await executeUpsert(false);
     }
 
     if (result.error || !result.data) {
@@ -593,7 +640,7 @@ export const pushNotificationService = {
       );
     }
 
-    return mapRowToRecord(result.data as SupabasePushRow, serialized.endpoint);
+    return mapRowToRecord(result.data as unknown as PushSubscriptionDbRow, serialized.endpoint);
   },
 
   async subscribeCurrentDevice(_userId?: string): Promise<{
@@ -677,7 +724,7 @@ export const pushNotificationService = {
     if (isSupabaseConfigured && supabase) {
       let savedRecord: PushSubscriptionRecord;
       try {
-        savedRecord = await this.upsertPushSubscription(serialized);
+        savedRecord = await this.upsertPushSubscription(serialized, { deviceLabel, platform });
       } catch (err) {
         // If another user previously claimed this exact browser endpoint on a shared profile,
         // rotate the PushManager subscription and retry once for the current authenticated user.
@@ -690,7 +737,7 @@ export const pushNotificationService = {
           });
           serialized = serializePushSubscription(subscription);
           saveLocalDeviceLabel(serialized.endpoint, deviceLabel, platform);
-          savedRecord = await this.upsertPushSubscription(serialized);
+          savedRecord = await this.upsertPushSubscription(serialized, { deviceLabel, platform });
         } else {
           throw err;
         }
@@ -725,6 +772,49 @@ export const pushNotificationService = {
       deviceLabel,
       record: localRecord,
     };
+  },
+
+  async deactivateDevice(userId: string, subscriptionId?: string, endpointHint?: string): Promise<void> {
+    const activeBrowserSub = await getActiveBrowserPushSubscription();
+    const browserEndpoint = activeBrowserSub?.endpoint || null;
+    const targetEndpoint = endpointHint || (!subscriptionId ? browserEndpoint : null);
+
+    if (
+      activeBrowserSub &&
+      (!subscriptionId || (targetEndpoint && targetEndpoint === browserEndpoint))
+    ) {
+      await activeBrowserSub.unsubscribe().catch(() => false);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
+      if (subscriptionId) {
+        const { error } = await supabase
+          .from('push_subscriptions')
+          .update({ is_active: false })
+          .eq('user_id', authUserId)
+          .eq('id', subscriptionId);
+        if (error) {
+          throw new Error(`Unable to deactivate push subscription: ${error.message}`);
+        }
+      } else if (targetEndpoint) {
+        const { error } = await supabase
+          .from('push_subscriptions')
+          .update({ is_active: false })
+          .eq('user_id', authUserId)
+          .eq('endpoint', targetEndpoint);
+        if (error) {
+          throw new Error(`Unable to deactivate push subscription: ${error.message}`);
+        }
+      }
+    }
+
+    const updated = readLocalSubs(userId).map((s) =>
+      (subscriptionId ? s.id === subscriptionId : s.endpoint === targetEndpoint)
+        ? { ...s, isActive: false }
+        : s
+    );
+    writeLocalSubs(userId, updated);
   },
 
   async unsubscribeDevice(userId: string, subscriptionId?: string, endpointHint?: string): Promise<void> {
@@ -770,8 +860,8 @@ export const pushNotificationService = {
   },
 
   /**
-   * Unsubscribes the browser and removes all stored push subscriptions for the
-   * authenticated user when notifications are disabled.
+   * Unsubscribes the browser and deactivates all stored push subscriptions for
+   * the authenticated user when notifications are disabled, preserving history.
    */
   async disablePushNotifications(userId: string): Promise<void> {
     const activeBrowserSub = await getActiveBrowserPushSubscription();
@@ -783,15 +873,41 @@ export const pushNotificationService = {
       const authUserId = await getAuthenticatedSupabaseUserId();
       const { error } = await supabase
         .from('push_subscriptions')
-        .delete()
+        .update({ is_active: false })
         .eq('user_id', authUserId);
 
       if (error) {
-        throw new Error(`Unable to remove push subscriptions: ${error.message}`);
+        throw new Error(`Unable to deactivate push subscriptions: ${error.message}`);
       }
     }
 
-    writeLocalSubs(userId, []);
+    const deactivated = readLocalSubs(userId).map((s) => ({ ...s, isActive: false }));
+    writeLocalSubs(userId, deactivated);
+  },
+
+  /**
+   * Permanently removes deactivated or expired subscriptions for the current user.
+   */
+  async cleanupInactiveSubscriptions(userId: string): Promise<number> {
+    if (isSupabaseConfigured && supabase) {
+      const authUserId = await getAuthenticatedSupabaseUserId();
+      const { data, error } = await supabase
+        .from('push_subscriptions')
+        .delete()
+        .eq('user_id', authUserId)
+        .eq('is_active', false)
+        .select('id');
+
+      if (error) {
+        throw new Error(`Unable to clean up inactive subscriptions: ${error.message}`);
+      }
+      return data?.length ?? 0;
+    }
+
+    const current = readLocalSubs(userId);
+    const activeOnly = current.filter((s) => s.isActive);
+    writeLocalSubs(userId, activeOnly);
+    return current.length - activeOnly.length;
   },
 
   async sendTestNotification(sampleMeeting?: Meeting): Promise<{
