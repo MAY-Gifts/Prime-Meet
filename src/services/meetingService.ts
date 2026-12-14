@@ -14,6 +14,11 @@ import {
   sanitizeAvatarUrl,
   sanitizeHttpUrl,
 } from '../utils/meetingUtils';
+import {
+  DEFAULT_PUSH_INTERVALS,
+  normalizePushIntervals,
+} from '../utils/pushScheduling';
+import { pushNotificationService } from './pushNotificationService';
 
 const MEETINGS_STORAGE_PREFIX = 'primemeet_meetings_';
 const PROFILE_STORAGE_PREFIX = 'primemeet_profile_';
@@ -48,6 +53,10 @@ function mapRowToMeeting(row: Record<string, unknown>): Meeting {
       row.reminder_minutes !== null && row.reminder_minutes !== undefined
         ? (Number(row.reminder_minutes) as ReminderMinutes)
         : null,
+    pushReminderIntervals:
+      Array.isArray(row.push_reminder_intervals)
+        ? normalizePushIntervals(row.push_reminder_intervals as number[])
+        : undefined,
     status: row.status as MeetingStatus,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -90,6 +99,19 @@ async function syncReminderRow(meeting: Meeting): Promise<void> {
       console.error('Failed to sync reminder record:', error.message);
     }
   }
+
+  try {
+    const [prefs, profileRes] = await Promise.all([
+      pushNotificationService.getPreferences(meeting.userId),
+      supabase.from('profiles').select('timezone').eq('id', meeting.userId).maybeSingle(),
+    ]);
+    const intervals =
+      prefs.reminderIntervals.length > 0 ? prefs.reminderIntervals : DEFAULT_PUSH_INTERVALS;
+    const tz = (profileRes.data?.timezone as string | undefined) || 'UTC';
+    await pushNotificationService.syncMeetingNotifications(meeting, intervals, tz);
+  } catch (err) {
+    console.warn('Skipped scheduled push sync:', err);
+  }
 }
 
 function normalizeOnlineUrl(raw: string): string {
@@ -125,7 +147,7 @@ export const meetingService = {
     const safeUrl = normalizeOnlineUrl(input.onlineUrl);
 
     if (isSupabaseConfigured && supabase) {
-      const payload = {
+      const basePayload = {
         user_id: userId,
         title: input.title.trim(),
         client_company: input.clientCompany.trim(),
@@ -142,11 +164,25 @@ export const meetingService = {
         reminder_minutes: input.reminderMinutes,
         status: input.status,
       };
-      const { data, error } = await supabase
+      const extendedPayload =
+        input.pushReminderIntervals !== undefined
+          ? {
+              ...basePayload,
+              push_reminder_intervals: normalizePushIntervals(input.pushReminderIntervals),
+            }
+          : basePayload;
+
+      let { data, error } = await supabase
         .from('meetings')
-        .insert(payload)
+        .insert(extendedPayload)
         .select('*')
         .single();
+
+      if (error?.message?.includes('push_reminder_intervals')) {
+        const retry = await supabase.from('meetings').insert(basePayload).select('*').single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error || !data) {
         throw new Error(`Unable to create meeting: ${error?.message ?? 'Unknown error'}`);
@@ -173,6 +209,9 @@ export const meetingService = {
       agenda: input.agenda.trim(),
       notes: input.notes.trim(),
       reminderMinutes: input.reminderMinutes,
+      pushReminderIntervals: input.pushReminderIntervals
+        ? normalizePushIntervals(input.pushReminderIntervals)
+        : undefined,
       status: input.status,
       createdAt: now,
       updatedAt: now,
@@ -201,15 +240,31 @@ export const meetingService = {
       if (updates.agenda !== undefined) payload.agenda = updates.agenda.trim();
       if (updates.notes !== undefined) payload.notes = updates.notes.trim();
       if (updates.reminderMinutes !== undefined) payload.reminder_minutes = updates.reminderMinutes;
+      if (updates.pushReminderIntervals !== undefined) {
+        payload.push_reminder_intervals = normalizePushIntervals(updates.pushReminderIntervals);
+      }
       if (updates.status !== undefined) payload.status = updates.status;
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('meetings')
         .update(payload)
         .eq('id', id)
         .eq('user_id', userId)
         .select('*')
         .single();
+
+      if (error?.message?.includes('push_reminder_intervals')) {
+        delete payload.push_reminder_intervals;
+        const retry = await supabase
+          .from('meetings')
+          .update(payload)
+          .eq('id', id)
+          .eq('user_id', userId)
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error || !data) {
         throw new Error(`Unable to update meeting: ${error?.message ?? 'Unknown error'}`);

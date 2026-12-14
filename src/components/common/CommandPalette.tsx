@@ -11,10 +11,10 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import {
-  CATEGORY_STYLES,
   filterMeetings,
   formatDateDisplay,
   formatTimeDisplay,
+  getCategoryStyle,
 } from '../../utils/meetingUtils';
 
 interface PaletteItem {
@@ -96,7 +96,7 @@ export function CommandPalette() {
         id: 'nav-settings',
         group: 'Navigation',
         title: 'Go to Settings & Security',
-        subtitle: 'Profile, defaults, notifications, password & exports',
+        subtitle: 'Profile, theme, push alerts, password & exports',
         run: () => {
           setCommandPaletteOpen(false);
           navigate('/settings');
@@ -123,7 +123,7 @@ export function CommandPalette() {
         group: 'Meetings',
         title: m.title,
         subtitle: `${m.clientCompany} · ${formatDateDisplay(m.date)} · ${formatTimeDisplay(m.startTime)}`,
-        dotColor: CATEGORY_STYLES[m.category].dotColor,
+        dotColor: getCategoryStyle(m.category).dotColor,
         run: () => {
           setCommandPaletteOpen(false);
           setSelectedMeeting(m);
@@ -162,11 +162,11 @@ export function CommandPalette() {
   };
 
   const getIcon = (item: PaletteItem) => {
-    if (item.id === 'action-new-meeting') return <Plus className="h-4 w-4 text-slate-500" />;
-    if (item.id === 'nav-dashboard') return <LayoutDashboard className="h-4 w-4 text-slate-500" />;
-    if (item.id === 'nav-calendar') return <Calendar className="h-4 w-4 text-slate-500" />;
-    if (item.id === 'nav-meetings') return <ListTodo className="h-4 w-4 text-slate-500" />;
-    if (item.id === 'nav-settings') return <Settings className="h-4 w-4 text-slate-500" />;
+    if (item.id === 'action-new-meeting') return <Plus className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
+    if (item.id === 'nav-dashboard') return <LayoutDashboard className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
+    if (item.id === 'nav-calendar') return <Calendar className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
+    if (item.id === 'nav-meetings') return <ListTodo className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
+    if (item.id === 'nav-settings') return <Settings className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
     return (
       <span
         className="h-2.5 w-2.5 rounded-xs"
@@ -178,7 +178,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-[12vh] backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 px-4 pt-[12vh] backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Quick command palette"
@@ -190,8 +190,8 @@ export function CommandPalette() {
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
+      <div className="glass-modal pm-animate-in relative z-10 w-full max-w-xl overflow-hidden rounded-2xl shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
           <Search className="h-4 w-4 shrink-0 text-slate-400" />
           <input
             ref={inputRef}
@@ -200,13 +200,13 @@ export function CommandPalette() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search meetings, clients, or jump to a command..."
             aria-label="Command palette search"
-            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
           />
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(false)}
             aria-label="Close command palette"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -214,7 +214,7 @@ export function CommandPalette() {
 
         <div className="max-h-80 overflow-y-auto py-2">
           {items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">
+            <p className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
               No matching commands or meetings.
             </p>
           ) : (
@@ -227,8 +227,10 @@ export function CommandPalette() {
                       type="button"
                       onClick={item.run}
                       onMouseEnter={() => setActiveIndex(idx)}
-                      className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                        isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
+                      className={`flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
+                        isSelected
+                          ? 'bg-slate-100/90 dark:bg-slate-800/80'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
@@ -236,15 +238,17 @@ export function CommandPalette() {
                           {getIcon(item)}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-900">
+                          <p className="truncate text-sm font-medium text-slate-900 dark:text-white">
                             {item.title}
                           </p>
                           {item.subtitle && (
-                            <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
+                            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                              {item.subtitle}
+                            </p>
                           )}
                         </div>
                       </div>
-                      <span className="shrink-0 text-[11px] font-medium text-slate-400">
+                      <span className="shrink-0 text-[11px] font-medium text-slate-400 dark:text-slate-500">
                         {item.group}
                       </span>
                     </button>
@@ -255,7 +259,7 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
+        <div className="flex items-center justify-between border-t border-slate-200/70 bg-slate-50/80 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
           <span>Use ↑↓ to navigate · Enter to open</span>
           <span>Esc to close</span>
         </div>

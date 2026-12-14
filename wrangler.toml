@@ -1,0 +1,11 @@
+name = "primemeet"
+main = "workers/push-cron-worker.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+binding = "ASSETS"
+
+[triggers]
+crons = ["*/1 * * * *"]

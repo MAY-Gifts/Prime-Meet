@@ -1,3 +1,5 @@
+import type { PushReminderInterval } from '../utils/pushScheduling';
+
 export const MEETING_CATEGORIES = [
   'Discovery',
   'Product Demonstration',
@@ -50,6 +52,7 @@ export interface Meeting {
   agenda: string;
   notes: string;
   reminderMinutes: ReminderMinutes | null;
+  pushReminderIntervals?: PushReminderInterval[];
   status: MeetingStatus;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +72,7 @@ export interface MeetingFormInput {
   agenda: string;
   notes: string;
   reminderMinutes: ReminderMinutes | null;
+  pushReminderIntervals?: PushReminderInterval[];
   status: MeetingStatus;
 }
 
@@ -80,6 +84,36 @@ export interface ReminderRecord {
   remindAt: string; // ISO timestamp
   sent: boolean;
   sentAt: string | null;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  reminderIntervals: PushReminderInterval[];
+  quietHoursEnabled: boolean;
+  quietHoursStart: string | null;
+  quietHoursEnd: string | null;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  userId: string;
+  endpoint: string;
+  deviceLabel: string;
+  platform: string;
+  isActive: boolean;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationDeliveryLog {
+  id: string;
+  meetingId: string | null;
+  status: 'sent' | 'failed' | 'expired' | 'skipped';
+  httpStatus: number | null;
+  errorMessage: string | null;
+  deliveredAt: string;
 }
 
 export interface UserProfile {

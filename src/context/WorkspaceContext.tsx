@@ -1,7 +1,16 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { meetingService } from '../services/meetingService';
+import { pushNotificationService } from '../services/pushNotificationService';
 import { checkAndDispatchDueReminders } from '../services/reminderService';
-import type { Meeting, MeetingFormInput, MeetingStatus, UserProfile } from '../types/meeting';
+import type {
+  Meeting,
+  MeetingFormInput,
+  MeetingStatus,
+  NotificationPreferences,
+  UserProfile,
+} from '../types/meeting';
+import { DEFAULT_PUSH_INTERVALS } from '../utils/pushScheduling';
 import { useAuth } from './AuthContext';
 
 export interface ModalOptions {
@@ -15,6 +24,7 @@ export interface ModalOptions {
 interface WorkspaceContextValue {
   meetings: Meeting[];
   profile: UserProfile | null;
+  notificationPreferences: NotificationPreferences | null;
   loading: boolean;
   error: string | null;
   activeReminderAlert: Meeting | null;
@@ -26,6 +36,9 @@ interface WorkspaceContextValue {
   changeMeetingStatus: (id: string, status: MeetingStatus) => Promise<Meeting>;
   completeMeetingWithOutcome: (meeting: Meeting, outcomeNotes?: string) => Promise<Meeting>;
   saveProfile: (nextProfile: UserProfile) => Promise<UserProfile>;
+  saveNotificationPreferences: (
+    nextPrefs: NotificationPreferences
+  ) => Promise<NotificationPreferences>;
   resetLocalSampleData: () => void;
   modalOpen: boolean;
   modalOptions: ModalOptions;
@@ -45,8 +58,13 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [notificationPreferences, setNotificationPreferences] =
+    useState<NotificationPreferences | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeReminderAlert, setActiveReminderAlert] = useState<Meeting | null>(null);
@@ -56,11 +74,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
   const [completionTarget, setCompletionTarget] = useState<Meeting | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const handledDeepLinkRef = useRef<string>('');
 
   const refreshData = useCallback(async () => {
     if (!user) {
       setMeetings([]);
       setProfile(null);
+      setNotificationPreferences(null);
       setLoading(false);
       return;
     }
@@ -68,12 +88,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const [loadedMeetings, loadedProfile] = await Promise.all([
+      const [loadedMeetings, loadedProfile, loadedPrefs] = await Promise.all([
         meetingService.listMeetings(user.id),
         meetingService.getProfile(user.id, user.email, user.fullName),
+        pushNotificationService.getPreferences(user.id),
       ]);
       setMeetings(loadedMeetings);
       setProfile(loadedProfile);
+      setNotificationPreferences(loadedPrefs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load workspace data.');
     } finally {
@@ -97,14 +119,70 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Reminder polling every 30s
+  // Deep-link handling for Web Push notification clicks (?meetingId=...) and PWA shortcuts (?action=new-meeting)
+  useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(location.search);
+    const meetingId = params.get('meetingId');
+    const action = params.get('action');
+
+    if (meetingId && handledDeepLinkRef.current !== `mtg:${meetingId}`) {
+      const match = meetings.find((m) => m.id === meetingId);
+      if (match) {
+        handledDeepLinkRef.current = `mtg:${meetingId}`;
+        setSelectedMeeting(match);
+      }
+    }
+
+    if (action === 'new-meeting' && handledDeepLinkRef.current !== `act:${location.key}`) {
+      handledDeepLinkRef.current = `act:${location.key}`;
+      setModalOptions({ meeting: null });
+      setModalOpen(true);
+      params.delete('action');
+      const nextSearch = params.toString();
+      navigate(
+        { pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' },
+        { replace: true }
+      );
+    }
+  }, [loading, location.search, location.pathname, location.key, meetings, navigate]);
+
+  // Service worker message listener (notification click fallback & pushsubscriptionchange)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; meetingId?: string; url?: string } | null;
+      if (!data) return;
+
+      if (data.type === 'NAVIGATE_MEETING' && data.meetingId) {
+        const match = meetings.find((m) => m.id === data.meetingId);
+        if (match) setSelectedMeeting(match);
+      } else if (data.type === 'PUSH_SUBSCRIPTION_CHANGED' && user) {
+        void pushNotificationService.subscribeCurrentDevice(user.id).catch(() => undefined);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [meetings, user]);
+
+  // Multi-interval foreground reminder polling every 30s
   useEffect(() => {
     if (!user || !profile || meetings.length === 0) return;
+
+    const intervals =
+      notificationPreferences?.reminderIntervals ?? DEFAULT_PUSH_INTERVALS;
+    const pushAllowed =
+      Boolean(profile.browserNotificationsEnabled) ||
+      Boolean(notificationPreferences?.pushEnabled);
 
     const evaluateReminders = () => {
       const due = checkAndDispatchDueReminders(
         meetings,
-        profile.browserNotificationsEnabled
+        pushAllowed,
+        intervals,
+        profile.timezone || 'UTC'
       );
       if (due.length > 0) {
         setActiveReminderAlert(due[0]);
@@ -114,7 +192,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     evaluateReminders();
     const timer = window.setInterval(evaluateReminders, 30_000);
     return () => window.clearInterval(timer);
-  }, [user, profile, meetings]);
+  }, [user, profile, notificationPreferences, meetings]);
 
   const createMeeting = useCallback(
     async (input: MeetingFormInput) => {
@@ -175,11 +253,39 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [updateMeeting]
   );
 
-  const saveProfile = useCallback(async (nextProfile: UserProfile) => {
-    const saved = await meetingService.updateProfile(nextProfile);
-    setProfile(saved);
-    return saved;
-  }, []);
+  const saveProfile = useCallback(
+    async (nextProfile: UserProfile) => {
+      const saved = await meetingService.updateProfile(nextProfile);
+      setProfile(saved);
+      if (notificationPreferences) {
+        void pushNotificationService
+          .syncAllUpcomingMeetings(
+            meetings,
+            notificationPreferences.reminderIntervals,
+            saved.timezone || 'UTC'
+          )
+          .catch(() => undefined);
+      }
+      return saved;
+    },
+    [meetings, notificationPreferences]
+  );
+
+  const saveNotificationPreferences = useCallback(
+    async (nextPrefs: NotificationPreferences) => {
+      const saved = await pushNotificationService.savePreferences(nextPrefs);
+      setNotificationPreferences(saved);
+      await pushNotificationService
+        .syncAllUpcomingMeetings(
+          meetings,
+          saved.reminderIntervals,
+          profile?.timezone || 'UTC'
+        )
+        .catch(() => undefined);
+      return saved;
+    },
+    [meetings, profile?.timezone]
+  );
 
   const resetLocalSampleData = useCallback(() => {
     if (!user) return;
@@ -222,6 +328,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       value={{
         meetings,
         profile,
+        notificationPreferences,
         loading,
         error,
         activeReminderAlert,
@@ -233,6 +340,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         changeMeetingStatus,
         completeMeetingWithOutcome,
         saveProfile,
+        saveNotificationPreferences,
         resetLocalSampleData,
         modalOpen,
         modalOptions,

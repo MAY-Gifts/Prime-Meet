@@ -68,6 +68,13 @@ export const CATEGORY_STYLES: Record<MeetingCategory, CategoryStyle> = {
   },
 };
 
+export function getCategoryStyle(category: string | undefined | null): CategoryStyle {
+  if (category && category in CATEGORY_STYLES) {
+    return CATEGORY_STYLES[category as MeetingCategory];
+  }
+  return CATEGORY_STYLES['Internal Meeting'];
+}
+
 export function toLocalDateString(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -314,7 +321,7 @@ export function formatDuration(startTime: string, endTime: string): string {
 }
 
 export function toFullCalendarEvent(meeting: Meeting): EventInput {
-  const style = CATEGORY_STYLES[meeting.category];
+  const style = getCategoryStyle(meeting.category);
   const isCancelled = meeting.status === 'Cancelled';
   const isCompleted = meeting.status === 'Completed';
 
@@ -638,6 +645,46 @@ export function exportMeetingsToJson(meetings: Meeting[]): string {
     null,
     2
   );
+}
+
+function escapeCsvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function exportMeetingsToCsv(meetings: Meeting[]): string {
+  const sorted = sortMeetingsChronologically(meetings);
+  const header = [
+    'Title',
+    'Client',
+    'Contact',
+    'Contact Email',
+    'Category',
+    'Date',
+    'Start Time',
+    'End Time',
+    'Status',
+    'Location',
+    'Online URL',
+  ];
+  const rows = sorted.map((m) =>
+    [
+      m.title,
+      m.clientCompany,
+      m.contactPerson,
+      m.contactEmail,
+      m.category,
+      m.date,
+      m.startTime,
+      m.endTime,
+      m.status,
+      m.physicalLocation,
+      m.onlineUrl,
+    ]
+      .map((cell) => escapeCsvCell(cell || ''))
+      .join(',')
+  );
+  return [header.join(','), ...rows].join('\r\n');
 }
 
 

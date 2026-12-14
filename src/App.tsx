@@ -6,6 +6,7 @@ import { CompleteMeetingModal } from './components/meetings/CompleteMeetingModal
 import { MeetingDetailDrawer } from './components/meetings/MeetingDetailDrawer';
 import { MeetingModal } from './components/meetings/MeetingModal';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { AuthPage } from './pages/AuthPage';
 import { CalendarPage } from './pages/CalendarPage';
@@ -32,24 +33,26 @@ function WorkspaceLayout() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<AuthPage initialMode="login" />} />
-          <Route path="/register" element={<AuthPage initialMode="register" />} />
-          <Route path="/forgot-password" element={<AuthPage initialMode="forgot" />} />
-          <Route path="/reset-password" element={<AuthPage initialMode="reset" />} />
+      <ThemeProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<AuthPage initialMode="login" />} />
+            <Route path="/register" element={<AuthPage initialMode="register" />} />
+            <Route path="/forgot-password" element={<AuthPage initialMode="forgot" />} />
+            <Route path="/reset-password" element={<AuthPage initialMode="reset" />} />
 
-          <Route element={<WorkspaceLayout />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/calendar" element={<CalendarPage />} />
-            <Route path="/meetings" element={<MeetingsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-          </Route>
+            <Route element={<WorkspaceLayout />}>
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/calendar" element={<CalendarPage />} />
+              <Route path="/meetings" element={<MeetingsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </Route>
 
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </AuthProvider>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

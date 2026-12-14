@@ -15,7 +15,7 @@ import { WorkspaceErrorState } from '../components/common/WorkspaceErrorState';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { MEETING_CATEGORIES, type Meeting, type MeetingCategory } from '../types/meeting';
 import {
-  CATEGORY_STYLES,
+  getCategoryStyle,
   rescheduleMeetingFromDates,
   toFullCalendarEvent,
   toLocalDateString,
@@ -173,23 +173,23 @@ export function CalendarPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="pm-animate-in space-y-5">
       {/* Calendar Header & Controls */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-start">
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white">
+          <div className="inline-flex items-center rounded-xl border border-slate-200/80 bg-white/80 dark:border-slate-700/80 dark:bg-slate-900/70">
             <button
               type="button"
               onClick={goPrev}
               aria-label="Previous period"
-              className="rounded-l-lg px-2.5 py-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              className="rounded-l-xl px-2.5 py-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={goToday}
-              className="border-x border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              className="border-x border-slate-200/80 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700/80 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Today
             </button>
@@ -197,13 +197,13 @@ export function CalendarPage() {
               type="button"
               onClick={goNext}
               aria-label="Next period"
-              className="rounded-r-lg px-2.5 py-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              className="rounded-r-xl px-2.5 py-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
-          <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
+          <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
             {calendarTitle || 'Schedule'}
           </h2>
         </div>
@@ -213,7 +213,7 @@ export function CalendarPage() {
           <div
             role="group"
             aria-label="Calendar view mode"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-100/90 p-1 dark:bg-slate-800/90"
           >
             {(
               [
@@ -226,10 +226,10 @@ export function CalendarPage() {
                 key={view.id}
                 type="button"
                 onClick={() => changeView(view.id)}
-                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   currentView === view.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-indigo-600 dark:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
                 {view.label}
@@ -240,7 +240,7 @@ export function CalendarPage() {
           <button
             type="button"
             onClick={() => openCreateModal()}
-            className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add to date</span>
@@ -258,26 +258,26 @@ export function CalendarPage() {
           <button
             type="button"
             onClick={() => setCategoryFilter('All')}
-            className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
               categoryFilter === 'All'
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-slate-900 bg-slate-900 text-white dark:border-indigo-500 dark:bg-indigo-600'
+                : 'border-slate-200/80 bg-white/75 text-slate-600 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
             All types
           </button>
           {MEETING_CATEGORIES.map((category) => {
-            const style = CATEGORY_STYLES[category];
+            const style = getCategoryStyle(category);
             const active = categoryFilter === category;
             return (
               <button
                 key={category}
                 type="button"
                 onClick={() => setCategoryFilter(active ? 'All' : category)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-indigo-500 dark:bg-indigo-600'
+                    : 'border-slate-200/80 bg-white/75 text-slate-600 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
                 <span
@@ -291,7 +291,7 @@ export function CalendarPage() {
           })}
         </div>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Click any date to schedule · Drag events to reschedule
         </p>
       </div>
@@ -299,7 +299,7 @@ export function CalendarPage() {
       {statusNotice && (
         <div
           role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800"
+          className="rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-300"
         >
           {statusNotice}
         </div>
@@ -308,16 +308,16 @@ export function CalendarPage() {
       {calendarError && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700"
+          className="rounded-xl border border-red-200 bg-red-50/90 px-4 py-2.5 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-300"
         >
           {calendarError}
         </div>
       )}
 
       {/* FullCalendar Surface */}
-      <div className="pm-calendar-wrapper overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 sm:p-4">
+      <div className="pm-calendar-wrapper glass-panel overflow-hidden rounded-2xl p-2.5 sm:p-4">
         {loading ? (
-          <div className="h-[580px] animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-[580px] animate-pulse rounded-xl bg-slate-100/80 dark:bg-slate-800/60" />
         ) : (
           <FullCalendar
             ref={calendarRef}
