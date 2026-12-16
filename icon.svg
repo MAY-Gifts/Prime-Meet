@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="pm-icon-bg" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1120" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E1B4B" />
+    </linearGradient>
+    <linearGradient id="pm-icon-ring" x1="112" y1="120" x2="400" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="pm-icon-core" x1="196" y1="236" x2="316" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#pm-icon-bg)" />
+  <rect x="108" y="132" width="296" height="276" rx="60" stroke="url(#pm-icon-ring)" stroke-width="24" />
+  <path d="M180 96V154M332 96V154" stroke="#818CF8" stroke-width="26" stroke-linecap="round" />
+  <path d="M120 208H392" stroke="#334155" stroke-width="18" />
+  <circle cx="256" cy="306" r="64" fill="url(#pm-icon-core)" />
+  <path d="M256 270V308L284 324" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
