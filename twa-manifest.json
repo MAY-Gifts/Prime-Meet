@@ -1,0 +1,31 @@
+{
+  "packageId": "com.koastatech.primemeet",
+  "host": "prime-meet.oghenetegaumunadi.workers.dev",
+  "name": "PrimeMeet",
+  "launcherName": "PrimeMeet",
+  "display": "standalone",
+  "orientation": "any",
+  "startUrl": "/",
+  "webManifestUrl": "https://prime-meet.oghenetegaumunadi.workers.dev/manifest.webmanifest",
+  "iconUrl": "https://prime-meet.oghenetegaumunadi.workers.dev/pwa-512x512.png",
+  "maskableIconUrl": "https://prime-meet.oghenetegaumunadi.workers.dev/pwa-maskable-512x512.png",
+  "themeColor": "#0F172A",
+  "themeColorDark": "#0F172A",
+  "backgroundColor": "#F8FAFC",
+  "navigationColor": "#0F172A",
+  "navigationColorDark": "#0F172A",
+  "navigationDividerColor": "#E2E8F0",
+  "navigationDividerColorDark": "#1E293B",
+  "splashScreenFadeOutDuration": 300,
+  "enableNotifications": true,
+  "enableSiteSettingsShortcut": true,
+  "fallbackType": "customtabs",
+  "minSdkVersion": 24,
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "primemeet"
+  },
+  "fingerprints": []
+}
