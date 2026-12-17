@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import legacy from '@vitejs/plugin-legacy';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
@@ -9,6 +10,13 @@ export default defineConfig(() => {
   return {
     plugins: [
       react(),
+      // Emit a transpiled SystemJS bundle + language polyfills for legacy Safari.
+      // This is additive: modern browsers continue using the existing ESM bundle.
+      legacy({
+        targets: ['Safari >= 9'],
+        renderLegacyChunks: true,
+        polyfills: true,
+      }),
       tailwindcss(),
       VitePWA({
         strategies: 'injectManifest',
