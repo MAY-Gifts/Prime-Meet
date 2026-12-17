@@ -1,0 +1,27 @@
+name: PrimeMeet Android PWA validation
+
+on:
+  push:
+    branches:
+      - android/primemeet-twa
+    paths:
+      - "twa-manifest.json"
+      - "android-release/**"
+      - ".github/workflows/primemeet-android-pwa-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pwa:
+    name: Validate production PWA for Trusted Web Activity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate PrimeMeet PWA
+        run: npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
