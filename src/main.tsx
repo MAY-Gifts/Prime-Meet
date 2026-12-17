@@ -1,4 +1,5 @@
 /// <reference types="vite-plugin-pwa/client" />
+
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
