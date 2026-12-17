@@ -29,5 +29,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Configure Bubblewrap without interactive setup
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+
       - name: Validate PrimeMeet PWA
-        run: printf '%s\n' n "$JAVA_HOME" | npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
+        run: npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
