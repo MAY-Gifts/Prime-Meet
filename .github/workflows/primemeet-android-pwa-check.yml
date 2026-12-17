@@ -23,5 +23,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Validate PrimeMeet PWA
-        run: npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
+        run: printf 'n\\n' | npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
