@@ -138,3 +138,22 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #a9bee9; border-c
   .day-event { font-size: 11px; padding: 4px 6px; }
   .week-day { min-height: 190px; }
 }
+
+/* Classic workspace parity additions */
+.directory-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(2,minmax(150px,1fr));gap:14px;margin:18px 0 10px}
+.directory-filters .field{min-width:0}
+.toggle-label{display:flex;align-items:center;gap:10px;min-height:46px;margin-top:28px}
+.toggle-label input{width:18px;min-height:18px;margin:0;flex:0 0 auto}
+.editor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.editor-actions .button{white-space:nowrap}
+@media(max-width:760px){
+ .page{padding:0 14px 34px}
+ .topbar{align-items:flex-start;flex-direction:column;gap:12px;padding:14px 0}
+ .top-actions{width:100%;overflow-x:auto;padding-bottom:4px}
+ .nav-button{flex:0 0 auto;padding:10px 12px}
+ .directory-filters{grid-template-columns:1fr}
+ .section-heading{align-items:flex-start;gap:12px;flex-direction:column}
+ .editor-actions{width:100%}
+ .editor-actions .button{flex:1 1 auto}
+ .panel{padding:18px}
+}

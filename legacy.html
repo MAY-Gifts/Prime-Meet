@@ -19,6 +19,8 @@
       <div class="top-actions">
         <button id="nav-dashboard" class="nav-button active" type="button">Overview</button>
         <button id="nav-calendar" class="nav-button" type="button">Calendar</button>
+        <button id="nav-meetings" class="nav-button" type="button">Meetings</button>
+        <button id="nav-settings" class="nav-button" type="button">Settings</button>
         <button id="refresh-workspace" class="nav-button" type="button">Refresh</button>
         <button id="signout" class="button button-light hidden" type="button">Sign out</button>
       </div>
@@ -110,6 +112,48 @@
           </section>
         </section>
 
+        <section id="meetings-view" class="workspace-view hidden">
+          <section class="panel content-panel">
+            <div class="section-heading"><div><h2>Meeting directory</h2><p class="muted tiny">Search, review and manage every meeting in your workspace.</p></div>
+              <div class="editor-actions"><button id="export-csv" class="button button-light" type="button">Export CSV</button><button id="export-json" class="button button-light" type="button">Export JSON</button><button id="export-ics" class="button button-light" type="button">Export calendar</button><button id="directory-add" class="button button-primary" type="button">+ New meeting</button></div>
+            </div>
+            <div class="directory-filters">
+              <div class="field"><label for="directory-search">Search meetings</label><input id="directory-search" type="search" placeholder="Title, client, contact or notes"></div>
+              <div class="field"><label for="directory-status">Status</label><select id="directory-status"><option value="All">All statuses</option><option>Scheduled</option><option>Completed</option><option>Cancelled</option></select></div>
+              <div class="field"><label for="directory-category">Category</label><select id="directory-category"><option value="All">All categories</option><option>Discovery</option><option>Product Demonstration</option><option>POC Review</option><option>Technical Discussion</option><option>Proposal Presentation</option><option>Follow-up</option><option>Internal Meeting</option></select></div>
+            </div>
+            <p id="directory-count" class="muted tiny"></p><div id="directory-list" class="meeting-list"></div>
+          </section>
+        </section>
+        <section id="settings-view" class="workspace-view hidden">
+          <section class="panel content-panel">
+            <div class="section-heading"><div><h2>Workspace settings</h2><p class="muted tiny">Manage your profile and scheduling defaults.</p></div></div>
+            <div id="settings-notice" class="notice hidden" role="status"></div>
+            <form id="settings-form" class="meeting-form">
+              <div class="form-section-title full-width">Personal profile</div>
+              <div class="field"><label for="profile-name">Full name</label><input id="profile-name" required></div>
+              <div class="field"><label for="profile-role">Role title</label><input id="profile-role"></div>
+              <div class="field"><label for="profile-email">Email address</label><input id="profile-email" type="email" disabled></div>
+              <div class="field"><label for="profile-timezone">Timezone</label><select id="profile-timezone"><option value="Africa/Lagos">Africa/Lagos (WAT)</option><option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="America/New_York">America/New_York</option><option value="America/Los_Angeles">America/Los_Angeles</option><option value="Asia/Dubai">Asia/Dubai</option></select></div>
+              <div class="form-section-title full-width">Scheduling defaults</div>
+              <div class="field"><label for="profile-reminder">Default reminder</label><select id="profile-reminder"><option value="15">15 minutes before</option><option value="30">30 minutes before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select></div>
+              <div class="field"><label for="profile-duration">Default meeting duration</label><select id="profile-duration"><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">60 minutes</option><option value="90">90 minutes</option></select></div>
+              <div class="field"><label for="profile-week-start">Week starts on</label><select id="profile-week-start"><option value="1">Monday</option><option value="0">Sunday</option></select></div>
+              <div class="form-section-title full-width">Reminder preferences</div>
+              <div class="field"><label class="toggle-label"><input id="profile-browser-notifications" type="checkbox"> Enable browser notifications where supported</label></div>
+              <div class="field"><label class="toggle-label"><input id="profile-email-reminders" type="checkbox"> Enable email reminders</label></div>
+              <div class="editor-actions full-width"><span class="editor-spacer"></span><button id="settings-save" class="button button-primary" type="submit">Save settings</button></div>
+            </form>
+            <p class="tiny muted">Notification availability depends on browser and device support. iOS 9.3.5 does not support modern web push notifications.</p>
+          </section>
+          <section class="panel content-panel"><h2>Account security</h2><p class="muted tiny">Change the password for your existing PrimeMeet account.</p>
+            <form id="password-form" class="meeting-form">
+              <div class="field"><label for="new-password">New password</label><input id="new-password" type="password" minlength="8" autocomplete="new-password" required></div>
+              <div class="field"><label for="confirm-password">Confirm new password</label><input id="confirm-password" type="password" minlength="8" autocomplete="new-password" required></div>
+              <div class="editor-actions full-width"><span class="editor-spacer"></span><button id="password-save" class="button button-light" type="submit">Update password</button></div>
+            </form>
+          </section>
+        </section>
         <section id="meeting-editor" class="panel editor-panel hidden">
           <div class="section-heading editor-heading">
             <div><p class="eyebrow">MEETING WORKSPACE</p><h2 id="editor-title">Schedule a meeting</h2><p class="muted tiny">Complete the details below. Your changes sync with your existing PrimeMeet account.</p></div>
