@@ -396,7 +396,7 @@
     return false;
   };
   byId("meeting-form").onsubmit = saveMeeting;
-  byId("reload").onclick = loadMeetings;
+  byId("refresh-workspace").onclick = loadMeetings;
   byId("signout").onclick = function () {
     if (session && session.access_token) request("POST", "/auth/v1/logout", {}, session.access_token, function () {});
     clearSession(); show(byId("login-view"), true); show(byId("app-view"), false); show(byId("signout"), false);
