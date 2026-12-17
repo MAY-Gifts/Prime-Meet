@@ -46,7 +46,7 @@ jobs:
           npx --yes @bubblewrap/cli@latest update \
             --skipVersionUpgrade \
             --directory=android-release/project \
-            --manifest=.
+            --manifest=./twa-manifest.json
 
       - name: Verify generated Android project
         run: |
