@@ -203,10 +203,16 @@
     currentView = view;
     show(byId("dashboard-view"), view === "dashboard");
     show(byId("calendar-view"), view === "calendar");
+    show(byId("meetings-view"), view === "meetings");
+    show(byId("settings-view"), view === "settings");
     byId("nav-dashboard").className = "nav-button" + (view === "dashboard" ? " active" : "");
     byId("nav-calendar").className = "nav-button" + (view === "calendar" ? " active" : "");
+    byId("nav-meetings").className = "nav-button" + (view === "meetings" ? " active" : "");
+    byId("nav-settings").className = "nav-button" + (view === "settings" ? " active" : "");
     show(byId("meeting-editor"), false);
     if (view === "calendar") renderCalendar();
+    if (view === "meetings") renderDirectory();
+    if (view === "settings") loadProfileSettings();
   }
   function setCalendarMode(mode) {
     calendarMode = mode;
@@ -389,6 +395,119 @@
     });
   }
 
+  function renderDirectory() {
+    var target = byId("directory-list");
+    if (!target) return;
+    target.innerHTML = "";
+    var q = (byId("directory-search").value || "").toLowerCase().replace(/^\s+|\s+$/g, "");
+    var status = byId("directory-status").value;
+    var category = byId("directory-category").value;
+    var rows = meetings.filter(function (m) {
+      var hay = [m.title,m.client_company,m.contact_person,m.contact_email,m.agenda,m.notes].join(" ").toLowerCase();
+      return (!q || hay.indexOf(q) >= 0) && (status === "All" || m.status === status) && (category === "All" || m.category === category);
+    }).sort(function(a,b){return sortChronological(b,a);});
+    text(byId("directory-count"), rows.length + " meeting" + (rows.length === 1 ? "" : "s") + " · " + meetings.length + " total");
+    if (!rows.length) {
+      var empty = append(target,"div","empty-state");
+      append(empty,"strong","","No matching meetings");
+      append(empty,"span","","Try changing your search or filters, or schedule a new meeting.");
+      return;
+    }
+    rows.forEach(function(m){target.appendChild(makeMeetingCard(m,false));});
+  }
+  function loadProfileSettings() {
+    if (!user) return;
+    authorized("GET","/rest/v1/profiles?select=*&id=eq."+encodeURIComponent(user.id),null,function(err,rows){
+      if (err) { settingsNotice("Unable to load profile settings: "+err.message,true); return; }
+      var p = rows && rows.length ? rows[0] : {};
+      byId("profile-name").value = p.full_name || (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || "";
+      byId("profile-role").value = p.role_title || "";
+      byId("profile-email").value = p.email || user.email || "";
+      byId("profile-timezone").value = p.timezone || "Africa/Lagos";
+      byId("profile-reminder").value = String(p.default_reminder_minutes || 15);
+      byId("profile-duration").value = String(p.default_duration_minutes || 45);
+      byId("profile-week-start").value = String(p.week_starts_on === 0 ? 0 : 1);
+      byId("profile-browser-notifications").checked = !!p.browser_notifications_enabled;
+      byId("profile-email-reminders").checked = !!p.email_reminders_enabled;
+      show(byId("settings-notice"),false);
+    });
+  }
+  function settingsNotice(message,isError) {
+    var el=byId("settings-notice"); text(el,message);
+    el.className="notice"+(isError?" error":""); show(el,true);
+  }
+  function saveProfileSettings(event) {
+    if(event&&event.preventDefault) event.preventDefault();
+    var payload={
+      id:user.id,email:user.email||byId("profile-email").value,
+      full_name:byId("profile-name").value.replace(/^\s+|\s+$/g,""),
+      role_title:byId("profile-role").value.replace(/^\s+|\s+$/g,"")||"Solutions Architect",
+      timezone:byId("profile-timezone").value,
+      default_reminder_minutes:Number(byId("profile-reminder").value),
+      default_duration_minutes:Number(byId("profile-duration").value),
+      week_starts_on:Number(byId("profile-week-start").value),
+      browser_notifications_enabled:byId("profile-browser-notifications").checked,
+      email_reminders_enabled:byId("profile-email-reminders").checked
+    };
+    if(!payload.full_name){settingsNotice("Enter your name before saving.",true);return false;}
+    var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
+    authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),payload,function(err,rows){
+      if(!err&&(!rows||!rows.length)){
+        authorized("POST","/rest/v1/profiles",payload,function(insertErr){
+          btn.disabled=false;text(btn,"Save settings");
+          if(insertErr)settingsNotice("Unable to save settings: "+insertErr.message,true);
+          else{settingsNotice("Your settings have been saved.",false);text(byId("welcome-name"),"Welcome back, "+payload.full_name.split(" ")[0]);}
+        });return;
+      }
+      btn.disabled=false;text(btn,"Save settings");
+      if(err){settingsNotice("Unable to save settings: "+err.message,true);return;}
+      settingsNotice("Your settings have been saved.",false);
+      text(byId("welcome-name"),"Welcome back, "+payload.full_name.split(" ")[0]);
+    });
+    return false;
+  }
+  function csvCell(value){return '"'+String(value===null||value===undefined?"":value).replace(/"/g,'""')+'"';}
+  function downloadFile(name,type,content) {
+    var blob=new Blob([content],{type:type});
+    var url=window.URL.createObjectURL(blob);
+    var a=document.createElement("a");a.href=url;a.download=name;
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    window.setTimeout(function(){window.URL.revokeObjectURL(url);},1000);
+  }
+  function exportMeetings(format) {
+    var rows=meetings.slice(0).sort(sortChronological);
+    if(format==="json") {
+      downloadFile("primemeet-meetings-"+dateString(new Date())+".json","application/json;charset=utf-8",JSON.stringify(rows,null,2));
+    } else if(format==="csv") {
+      var cols=["title","client_company","contact_person","contact_email","category","meeting_date","start_time","end_time","status","physical_location","online_url","agenda","notes","reminder_minutes"];
+      var csv=[cols.join(",")];
+      rows.forEach(function(m){csv.push(cols.map(function(k){return csvCell(m[k]);}).join(","));});
+      downloadFile("primemeet-meetings-"+dateString(new Date())+".csv","text/csv;charset=utf-8","\uFEFF"+csv.join("\r\n"));
+    } else {
+      var lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//KOASTA Technologies//PrimeMeet//EN"];
+      rows.filter(function(m){return m.status!=="Cancelled";}).forEach(function(m){
+        var start=String(m.meeting_date).replace(/-/g,"")+"T"+String(m.start_time).replace(/:/g,"").slice(0,4)+"00";
+        var end=String(m.meeting_date).replace(/-/g,"")+"T"+String(m.end_time).replace(/:/g,"").slice(0,4)+"00";
+        lines.push("BEGIN:VEVENT","UID:"+String(m.id)+"@primemeet","DTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,""),"DTSTART:"+start,"DTEND:"+end,"SUMMARY:"+String(m.title||"Meeting").replace(/[\\,;]/g,"\\  byId("login-form").onsubmit = function (event) {"),"DESCRIPTION:"+String(m.agenda||"").replace(/[\\,;]/g,"\\  byId("login-form").onsubmit = function (event) {"),"END:VEVENT");
+      });
+      lines.push("END:VCALENDAR");
+      downloadFile("primemeet-calendar-"+dateString(new Date())+".ics","text/calendar;charset=utf-8",lines.join("\r\n"));
+    }
+  }
+  function updatePassword(event) {
+    if(event&&event.preventDefault)event.preventDefault();
+    var p=byId("new-password").value,confirm=byId("confirm-password").value;
+    if(p.length<8){settingsNotice("Use a password with at least 8 characters.",true);return false;}
+    if(p!==confirm){settingsNotice("The passwords do not match.",true);return false;}
+    var btn=byId("password-save");btn.disabled=true;text(btn,"Updating…");
+    authorized("PUT","/auth/v1/user",{password:p},function(err){
+      btn.disabled=false;text(btn,"Update password");
+      if(err){settingsNotice("Unable to update password: "+err.message,true);return;}
+      byId("password-form").reset();settingsNotice("Your password has been updated.",false);
+    });
+    return false;
+  }
+
   byId("login-form").onsubmit = function (event) {
     if (event.preventDefault) event.preventDefault();
     var btn = byId("login-button"); btn.disabled = true; text(btn, "Signing in…"); show(byId("login-error"), false);
@@ -410,6 +529,17 @@
     clearSession(); show(byId("login-view"), true); show(byId("app-view"), false); show(byId("signout"), false);
   };
   byId("nav-dashboard").onclick = function () { setView("dashboard"); };
+  byId("nav-meetings").onclick = function(){setView("meetings");};
+  byId("nav-settings").onclick = function(){setView("settings");};
+  byId("directory-add").onclick = function(){openEditor(null,{date:dateString(new Date())});};
+  byId("directory-search").onkeyup = renderDirectory;
+  byId("directory-status").onchange = renderDirectory;
+  byId("directory-category").onchange = renderDirectory;
+  byId("export-csv").onclick = function(){exportMeetings("csv");};
+  byId("export-json").onclick = function(){exportMeetings("json");};
+  byId("settings-form").onsubmit = saveProfileSettings;
+  byId("password-form").onsubmit = updatePassword;
+
   byId("nav-calendar").onclick = function () { setView("calendar"); };
   byId("open-calendar").onclick = function () { setView("calendar"); };
   byId("new-meeting").onclick = function () { openEditor(null, { date: dateString(new Date()) }); };
