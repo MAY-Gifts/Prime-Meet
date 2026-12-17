@@ -30,4 +30,4 @@ jobs:
           java-version: "17"
 
       - name: Validate PrimeMeet PWA
-        run: printf '%s\\n' n "$JAVA_HOME" | npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
+        run: printf '%s\n' n "$JAVA_HOME" | npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
