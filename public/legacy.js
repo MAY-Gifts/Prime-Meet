@@ -4,7 +4,7 @@
   var apiUrl = (config.supabaseUrl || "").replace(/\/$/, "");
   var anonKey = config.supabaseAnonKey || "";
   var sessionKey = "primemeet_legacy_session";
-  var user = null, session = null, meetings = [], profileDefaults = { reminder: 15, duration: 45 };
+  var user = null, session = null, meetings = [], profileDefaults = { reminder: 15, duration: 45, weekStartsOn: 1 };
   var currentView = "dashboard", calendarMode = "month";
   var selectedDate = dateString(new Date());
   var visibleMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -231,10 +231,12 @@
       var year = visibleMonth.getFullYear(), month = visibleMonth.getMonth();
       text(byId("calendar-title"), visibleMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" }));
       var weekdays = append(grid, "div", "calendar-weekdays");
-      ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].forEach(function (d) { append(weekdays, "div", "calendar-weekday", d); });
+      var weekdayNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+      if (profileDefaults.weekStartsOn === 1) weekdayNames = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+      weekdayNames.forEach(function (d) { append(weekdays, "div", "calendar-weekday", d); });
       var days = append(grid, "div", "calendar-days");
       var first = new Date(year, month, 1);
-      var offset = (first.getDay() + 6) % 7;
+      var offset = (first.getDay() - profileDefaults.weekStartsOn + 7) % 7;
       var start = addDays(first, -offset);
       var today = dateString(new Date());
       for (var i = 0; i < 42; i++) {
@@ -246,7 +248,7 @@
         if (dayRows.length > 2) append(cell, "span", "day-event", "+" + (dayRows.length - 2) + " more");
       }
     } else if (calendarMode === "week") {
-      var base = parseDate(selectedDate), weekday = base.getDay(), weekStart = addDays(base, weekday === 0 ? -6 : 1 - weekday);
+      var base = parseDate(selectedDate), weekday = base.getDay(), weekStart = addDays(base, -((weekday - profileDefaults.weekStartsOn + 7) % 7));
       var weekEnd = addDays(weekStart, 6);
       text(byId("calendar-title"), dateLabel(dateString(weekStart), { month: "short", day: "numeric" }) + " – " + dateLabel(dateString(weekEnd), { month: "short", day: "numeric", year: "numeric" }));
       var week = append(grid, "div", "calendar-week-view");
@@ -278,6 +280,7 @@
     else selectedDate = dateString(addDays(parseDate(selectedDate), amount * (calendarMode === "week" ? 7 : 1)));
     renderCalendar(); renderSelectedDate();
   }
+  function defaultEndTime(start, durationMinutes) { var p=String(start).split(":"); var total=Number(p[0])*60+Number(p[1]||0)+Number(durationMinutes||45); if(total>=1440) total=1439; var h=Math.floor(total/60),m=total%60; return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
   function openEditor(meeting, defaults) {
     editingId = meeting ? meeting.id : null;
     text(byId("editor-title"), meeting ? "Edit meeting" : "Schedule a meeting");
@@ -293,7 +296,7 @@
       "meeting-status": meeting ? meeting.status : "Scheduled",
       "meeting-date": meeting ? meeting.meeting_date : ((defaults && defaults.date) || selectedDate || dateString(new Date())),
       "start-time": meeting ? String(meeting.start_time).slice(0,5) : ((defaults && defaults.start) || "10:00"),
-      "end-time": meeting ? String(meeting.end_time).slice(0,5) : ((defaults && defaults.end) || "10:45"),
+      "end-time": meeting ? String(meeting.end_time).slice(0,5) : ((defaults && defaults.end) || defaultEndTime("10:00", profileDefaults.duration)),
       "reminder-minutes": meeting && meeting.reminder_minutes !== null ? String(meeting.reminder_minutes) : String(profileDefaults.reminder),
       "meeting-location": meeting ? (meeting.physical_location || "") : "",
       "meeting-url": meeting ? (meeting.online_url || "") : "",
@@ -426,7 +429,8 @@
       byId("profile-email").value = p.email || user.email || "";
       byId("profile-timezone").value = p.timezone || "Africa/Lagos";
       profileDefaults.reminder = Number(p.default_reminder_minutes || 15);
-      profileDefaults.duration = Number(p.default_duration_minutes || 45);\n      byId("profile-reminder").value = String(profileDefaults.reminder);
+      profileDefaults.duration = Number(p.default_duration_minutes || 45);
+      profileDefaults.weekStartsOn = p.week_starts_on === 0 ? 0 : 1;\n      byId("profile-reminder").value = String(profileDefaults.reminder);
       byId("profile-duration").value = String(profileDefaults.duration);
       byId("profile-week-start").value = String(p.week_starts_on === 0 ? 0 : 1);
       byId("profile-browser-notifications").checked = !!p.browser_notifications_enabled;
@@ -452,7 +456,7 @@
       email_reminders_enabled:byId("profile-email-reminders").checked
     };
     if(!payload.full_name){settingsNotice("Enter your name before saving.",true);return false;}
-    profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes;
+    profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes; profileDefaults.weekStartsOn=payload.week_starts_on;
     var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
     function finishSave(saveErr){
       btn.disabled=false;text(btn,"Save settings");
