@@ -863,6 +863,22 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/api/legacy-config.js' && request.method === 'GET') {
+      const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      const supabaseAnonKey = (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim();
+      const config = `window.PRIMEMEET_CONFIG = ${JSON.stringify({
+        supabaseUrl,
+        supabaseAnonKey,
+      })};`;
+      return new Response(config, {
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
     if (url.pathname === '/api/push/status' && request.method === 'GET') {
       return handlePushStatus(request, env);
     }
