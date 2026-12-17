@@ -35,7 +35,7 @@ jobs:
           cat > "$HOME/.bubblewrap/config.json" <<EOF
           {
             "jdkPath": "$JAVA_HOME",
-            "androidSdkPath": "$ANDROID_HOME"
+            "androidSdkPath": "/opt/android-sdk"
           }
           EOF
 
