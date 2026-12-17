@@ -454,19 +454,32 @@
     if(!payload.full_name){settingsNotice("Enter your name before saving.",true);return false;}
     profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes;
     var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
-    authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),payload,function(err,rows){
-      if(!err&&(!rows||!rows.length)){
-        authorized("POST","/rest/v1/profiles",payload,function(insertErr){
-          btn.disabled=false;text(btn,"Save settings");
-          if(insertErr)settingsNotice("Unable to save settings: "+insertErr.message,true);
-          else{settingsNotice("Your settings have been saved.",false);text(byId("welcome-name"),"Welcome back, "+payload.full_name.split(" ")[0]);}
-        });return;
-      }
+    function finishSave(saveErr){
       btn.disabled=false;text(btn,"Save settings");
-      if(err){settingsNotice("Unable to save settings: "+err.message,true);return;}
+      if(saveErr){settingsNotice("Unable to save settings: "+saveErr.message,true);return;}
       settingsNotice("Your settings have been saved.",false);
       text(byId("welcome-name"),"Welcome back, "+payload.full_name.split(" ")[0]);
-    });
+    }
+    function insertProfile(insertErr){finishSave(insertErr);}
+    function patchProfile(nextPayload){
+      authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),nextPayload,function(err,rows){
+        if(err && /default_duration_minutes|week_starts_on|column/i.test(err.message)){
+          var compatible={};Object.keys(nextPayload).forEach(function(k){if(k!=="default_duration_minutes"&&k!=="week_starts_on")compatible[k]=nextPayload[k];});
+          patchProfileFallback(compatible);return;
+        }
+        if(err){finishSave(err);return;}
+        if(!rows||!rows.length)authorized("POST","/rest/v1/profiles",nextPayload,insertProfile);
+        else finishSave(null);
+      });
+    }
+    function patchProfileFallback(compatible){
+      authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),compatible,function(err,rows){
+        if(err){finishSave(err);return;}
+        if(!rows||!rows.length)authorized("POST","/rest/v1/profiles",compatible,insertProfile);
+        else finishSave(null);
+      });
+    }
+    patchProfile(payload);
     return false;
   }
   function csvCell(value){return '"'+String(value===null||value===undefined?"":value).replace(/"/g,'""')+'"';}
