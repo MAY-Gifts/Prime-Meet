@@ -864,7 +864,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/legacy-config.js' && request.method === 'GET') {
-      const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim().replace(/\\/$/, '');
+      const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
       const supabaseAnonKey = (env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim();
       const config = `window.PRIMEMEET_CONFIG = ${JSON.stringify({
         supabaseUrl,
