@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="PrimeMeet">
-  <meta name="theme-color" content="#172554">
-  <title>PrimeMeet · Classic</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg">
+  <meta name="theme-color" content="#0F172A">
+  <title>PrimeMeet</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/legacy.css">
   <script>
@@ -20,9 +20,14 @@
 <body>
   <div class="page">
     <header class="topbar">
-      <div class="brand"><img class="brand-logo" src="/icon.svg" alt="" width="36" height="36"><span>PrimeMeet</span><small>CLASSIC</small></div>
-      <button id="signout" class="button button-light hidden" type="button">Sign out</button>
+      <div class="brand"><img class="brand-logo" src="/icon.svg" alt="" width="40" height="40"><span>PrimeMeet</span><small>CLASSIC</small></div>
+      <div class="top-actions">
+        <button id="nav-dashboard" class="nav-button active" type="button">Overview</button>
+        <button id="nav-calendar" class="nav-button" type="button">Calendar</button>
+        <button id="signout" class="button button-light hidden" type="button">Sign out</button>
+      </div>
     </header>
+
     <main>
       <section id="login-view" class="panel login-panel">
         <p class="eyebrow">KOASTA TECHNOLOGIES</p>
@@ -36,34 +41,111 @@
           <input id="password" type="password" autocomplete="current-password" required>
           <button id="login-button" class="button button-primary full" type="submit">Sign in</button>
         </form>
-        <p class="tiny muted">This classic view uses the same account and meeting data as PrimeMeet.</p>
+        <p class="tiny muted">Your existing PrimeMeet account and meeting data are used here.</p>
       </section>
+
       <section id="app-view" class="hidden">
-        <div class="welcome">
-          <div><p class="eyebrow">YOUR WORKSPACE</p><h1 id="welcome-name">Meetings</h1><p class="muted">A lightweight view designed for older Safari.</p></div>
-          <button id="reload" class="button button-light" type="button">Refresh</button>
-        </div>
-        <div id="app-notice" class="notice hidden" role="status"></div>
-        <section class="panel">
-          <h2>Upcoming and recent meetings</h2>
-          <div id="meeting-list" class="meeting-list"><p class="muted">Loading meetings…</p></div>
+        <section class="welcome-hero">
+          <div>
+            <p id="today-label" class="eyebrow"></p>
+            <h1 id="welcome-name">Welcome back</h1>
+            <p class="muted">Your professional workspace for every client conversation.</p>
+          </div>
+          <button id="new-meeting" class="button button-primary" type="button">+ Schedule meeting</button>
         </section>
-        <section class="panel">
-          <h2>Add a meeting</h2>
+
+        <div id="app-notice" class="notice hidden" role="status"></div>
+
+        <section class="stats-grid" aria-label="Meeting summary">
+          <div class="stat-card"><span>Today's meetings</span><strong id="stat-today">0</strong><small>Active today</small></div>
+          <div class="stat-card"><span>Upcoming</span><strong id="stat-upcoming">0</strong><small>Scheduled ahead</small></div>
+          <div class="stat-card"><span>This week</span><strong id="stat-week">0</strong><small>Monday – Sunday</small></div>
+          <div class="stat-card"><span>Completed</span><strong id="stat-completed">0</strong><small>Logged finished</small></div>
+        </section>
+
+        <section id="dashboard-view" class="workspace-view">
+          <div class="dashboard-columns">
+            <section class="panel content-panel">
+              <div class="section-heading">
+                <div><h2>Today's Schedule</h2><p id="today-subtitle" class="muted tiny">Your sessions for today</p></div>
+                <button id="today-add" class="text-button" type="button">+ Add</button>
+              </div>
+              <div id="today-list" class="meeting-list"></div>
+            </section>
+            <section class="panel content-panel">
+              <div class="section-heading">
+                <div><h2>Upcoming Meetings</h2><p class="muted tiny">Your next scheduled engagements</p></div>
+                <button id="open-calendar" class="text-button" type="button">Calendar →</button>
+              </div>
+              <div id="upcoming-list" class="timeline-list"></div>
+            </section>
+          </div>
+          <section class="panel content-panel">
+            <div class="section-heading"><div><h2>Recently updated</h2><p class="muted tiny">Keep your meeting records current</p></div></div>
+            <div id="recent-list" class="meeting-list"></div>
+          </section>
+        </section>
+
+        <section id="calendar-view" class="workspace-view hidden">
+          <section class="panel calendar-toolbar">
+            <div class="calendar-title-row">
+              <div class="calendar-nav">
+                <button id="calendar-prev" class="button button-light" type="button" aria-label="Previous period">‹</button>
+                <button id="calendar-today" class="button button-light" type="button">Today</button>
+                <button id="calendar-next" class="button button-light" type="button" aria-label="Next period">›</button>
+              </div>
+              <h2 id="calendar-title">Calendar</h2>
+            </div>
+            <div class="view-switcher">
+              <button class="view-button active" data-view="month" type="button">Month</button>
+              <button class="view-button" data-view="week" type="button">Week</button>
+              <button class="view-button" data-view="day" type="button">Day</button>
+            </div>
+          </section>
+          <section class="panel calendar-panel">
+            <div id="calendar-grid" class="calendar-grid"></div>
+          </section>
+          <section class="panel content-panel">
+            <div class="section-heading">
+              <div><h2 id="selected-date-title">Selected day</h2><p id="selected-date-subtitle" class="muted tiny">Meetings scheduled for this date</p></div>
+              <button id="selected-date-add" class="text-button" type="button">+ Add meeting</button>
+            </div>
+            <div id="selected-date-list" class="meeting-list"></div>
+          </section>
+        </section>
+
+        <section id="meeting-editor" class="panel editor-panel hidden">
+          <div class="section-heading editor-heading">
+            <div><p class="eyebrow">MEETING WORKSPACE</p><h2 id="editor-title">Schedule a meeting</h2><p class="muted tiny">Complete the details below. Your changes sync with your existing PrimeMeet account.</p></div>
+            <button id="editor-close" class="button button-light" type="button">Close</button>
+          </div>
+          <div id="editor-error" class="notice error hidden" role="alert"></div>
           <form id="meeting-form" class="meeting-form">
-            <div class="field"><label for="meeting-title">Meeting title</label><input id="meeting-title" required></div>
-            <div class="field"><label for="client-company">Client / company</label><input id="client-company" required></div>
+            <div class="form-section-title full-width">Session details</div>
+            <div class="field"><label for="meeting-title">Meeting title *</label><input id="meeting-title" required></div>
+            <div class="field"><label for="client-company">Client / company *</label><input id="client-company" required></div>
+            <div class="field"><label for="contact-person">Contact person</label><input id="contact-person"></div>
+            <div class="field"><label for="contact-email">Contact email</label><input id="contact-email" type="email"></div>
             <div class="field"><label for="meeting-category">Category</label><select id="meeting-category"><option>Discovery</option><option>Product Demonstration</option><option>POC Review</option><option>Technical Discussion</option><option>Proposal Presentation</option><option>Follow-up</option><option>Internal Meeting</option></select></div>
-            <div class="field"><label for="meeting-date">Date</label><input id="meeting-date" type="date" required></div>
-            <div class="field"><label for="start-time">Start time</label><input id="start-time" type="time" required></div>
-            <div class="field"><label for="end-time">End time</label><input id="end-time" type="time" required></div>
-            <div class="field"><label for="meeting-location">Location</label><input id="meeting-location"></div>
+            <div class="field"><label for="meeting-status">Status</label><select id="meeting-status"><option>Scheduled</option><option>Completed</option><option>Cancelled</option></select></div>
+            <div class="field"><label for="meeting-date">Date *</label><input id="meeting-date" type="date" required></div>
+            <div class="field"><label for="start-time">Start time *</label><input id="start-time" type="time" required></div>
+            <div class="field"><label for="end-time">End time *</label><input id="end-time" type="time" required></div>
+            <div class="field"><label for="reminder-minutes">Reminder</label><select id="reminder-minutes"><option value="">No reminder</option><option value="15">15 minutes before</option><option value="30">30 minutes before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select></div>
+            <div class="field"><label for="meeting-location">Physical location</label><input id="meeting-location"></div>
             <div class="field"><label for="meeting-url">Online meeting URL</label><input id="meeting-url" type="url"></div>
-            <div class="field full-width"><label for="meeting-agenda">Agenda / preparation notes</label><textarea id="meeting-agenda" rows="3"></textarea></div>
-            <button id="save-meeting" class="button button-primary full-width" type="submit">Save meeting</button>
+            <div class="field full-width"><label for="meeting-agenda">Agenda</label><textarea id="meeting-agenda" rows="3"></textarea></div>
+            <div class="field full-width"><label for="meeting-notes">Preparation &amp; follow-up notes</label><textarea id="meeting-notes" rows="4"></textarea></div>
+            <div class="editor-actions full-width">
+              <button id="delete-meeting" class="button button-danger hidden" type="button">Delete meeting</button>
+              <span class="editor-spacer"></span>
+              <button id="cancel-editor" class="button button-light" type="button">Cancel</button>
+              <button id="save-meeting" class="button button-primary" type="submit">Save meeting</button>
+            </div>
           </form>
         </section>
-        <p class="tiny muted footer-note">PrimeMeet Classic · Your data remains in your existing PrimeMeet workspace.</p>
+
+        <p class="tiny muted footer-note">PrimeMeet · A product of KOASTA Technologies · Your workspace, wherever you work.</p>
       </section>
     </main>
   </div>
