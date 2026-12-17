@@ -425,7 +425,8 @@
       byId("profile-role").value = p.role_title || "";
       byId("profile-email").value = p.email || user.email || "";
       byId("profile-timezone").value = p.timezone || "Africa/Lagos";
-      profileDefaults.reminder = Number(p.default_reminder_minutes || 15);\n      profileDefaults.duration = Number(p.default_duration_minutes || 45);\n      byId("profile-reminder").value = String(profileDefaults.reminder);
+      profileDefaults.reminder = Number(p.default_reminder_minutes || 15);
+      profileDefaults.duration = Number(p.default_duration_minutes || 45);\n      byId("profile-reminder").value = String(profileDefaults.reminder);
       byId("profile-duration").value = String(profileDefaults.duration);
       byId("profile-week-start").value = String(p.week_starts_on === 0 ? 0 : 1);
       byId("profile-browser-notifications").checked = !!p.browser_notifications_enabled;
@@ -451,7 +452,8 @@
       email_reminders_enabled:byId("profile-email-reminders").checked
     };
     if(!payload.full_name){settingsNotice("Enter your name before saving.",true);return false;}
-    profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes;\n    var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
+    profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes;
+    var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
     authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),payload,function(err,rows){
       if(!err&&(!rows||!rows.length)){
         authorized("POST","/rest/v1/profiles",payload,function(insertErr){
@@ -537,7 +539,8 @@
   byId("directory-status").onchange = renderDirectory;
   byId("directory-category").onchange = renderDirectory;
   byId("export-csv").onclick = function(){exportMeetings("csv");};
-  byId("export-json").onclick = function(){exportMeetings("json");};\n  byId("export-ics").onclick = function(){exportMeetings("ics");};
+  byId("export-json").onclick = function(){exportMeetings("json");};
+  byId("export-ics").onclick = function(){exportMeetings("ics");};
   byId("settings-form").onsubmit = saveProfileSettings;
   byId("password-form").onsubmit = updatePassword;
 
