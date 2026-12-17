@@ -1,4 +1,7 @@
 /// <reference types="vite-plugin-pwa/client" />
+
+// Safari 9 does not provide Fetch API; load its XHR-based polyfill before Supabase.
+import 'whatwg-fetch';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
