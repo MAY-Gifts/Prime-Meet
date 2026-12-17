@@ -1,4 +1,4 @@
-name = "primemeet"
+name = "prime-meet"
 main = "workers/push-cron-worker.ts"
 compatibility_date = "2026-12-01"
 
