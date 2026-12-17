@@ -430,7 +430,8 @@
       byId("profile-timezone").value = p.timezone || "Africa/Lagos";
       profileDefaults.reminder = Number(p.default_reminder_minutes || 15);
       profileDefaults.duration = Number(p.default_duration_minutes || 45);
-      profileDefaults.weekStartsOn = p.week_starts_on === 0 ? 0 : 1;\n      byId("profile-reminder").value = String(profileDefaults.reminder);
+      profileDefaults.weekStartsOn = p.week_starts_on === 0 ? 0 : 1;
+      byId("profile-reminder").value = String(profileDefaults.reminder);
       byId("profile-duration").value = String(profileDefaults.duration);
       byId("profile-week-start").value = String(p.week_starts_on === 0 ? 0 : 1);
       byId("profile-browser-notifications").checked = !!p.browser_notifications_enabled;
@@ -494,6 +495,9 @@
     document.body.appendChild(a);a.click();document.body.removeChild(a);
     window.setTimeout(function(){window.URL.revokeObjectURL(url);},1000);
   }
+  function icsEscape(value) {
+    return String(value || "").replace(/\\/g,"\\\\").replace(/,/g,"\\,").replace(/;/g,"\\;").replace(/\r?\n/g,"\\n");
+  }
   function exportMeetings(format) {
     var rows=meetings.slice(0).sort(sortChronological);
     if(format==="json") {
@@ -508,7 +512,7 @@
       rows.filter(function(m){return m.status!=="Cancelled";}).forEach(function(m){
         var start=String(m.meeting_date).replace(/-/g,"")+"T"+String(m.start_time).replace(/:/g,"").slice(0,4)+"00";
         var end=String(m.meeting_date).replace(/-/g,"")+"T"+String(m.end_time).replace(/:/g,"").slice(0,4)+"00";
-        lines.push("BEGIN:VEVENT","UID:"+String(m.id)+"@primemeet","DTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,""),"DTSTART:"+start,"DTEND:"+end,"SUMMARY:"+String(m.title||"Meeting").replace(/[\\,;]/g,"\\  byId("login-form").onsubmit = function (event) {"),"DESCRIPTION:"+String(m.agenda||"").replace(/[\\,;]/g,"\\  byId("login-form").onsubmit = function (event) {"),"END:VEVENT");
+        lines.push("BEGIN:VEVENT","UID:"+icsEscape(m.id)+"@primemeet","DTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,""),"DTSTART:"+start,"DTEND:"+end,"SUMMARY:"+icsEscape(m.title||"Meeting"),"DESCRIPTION:"+icsEscape(m.agenda||""),"END:VEVENT");
       });
       lines.push("END:VCALENDAR");
       downloadFile("primemeet-calendar-"+dateString(new Date())+".ics","text/calendar;charset=utf-8",lines.join("\r\n"));
