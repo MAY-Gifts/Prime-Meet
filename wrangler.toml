@@ -9,3 +9,5 @@ binding = "ASSETS"
 
 [triggers]
 crons = ["*/1 * * * *"]
+
+[previews]
