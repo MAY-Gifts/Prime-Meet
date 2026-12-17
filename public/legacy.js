@@ -4,7 +4,7 @@
   var apiUrl = (config.supabaseUrl || "").replace(/\/$/, "");
   var anonKey = config.supabaseAnonKey || "";
   var sessionKey = "primemeet_legacy_session";
-  var user = null, session = null, meetings = [];
+  var user = null, session = null, meetings = [], profileDefaults = { reminder: 15, duration: 45 };
   var currentView = "dashboard", calendarMode = "month";
   var selectedDate = dateString(new Date());
   var visibleMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -138,6 +138,7 @@
     renderCalendar();
     renderSelectedDate();
     renderStats();
+    if (currentView === "meetings") renderDirectory();
   }
   function renderStats() {
     var today = dateString(new Date());
@@ -293,7 +294,7 @@
       "meeting-date": meeting ? meeting.meeting_date : ((defaults && defaults.date) || selectedDate || dateString(new Date())),
       "start-time": meeting ? String(meeting.start_time).slice(0,5) : ((defaults && defaults.start) || "10:00"),
       "end-time": meeting ? String(meeting.end_time).slice(0,5) : ((defaults && defaults.end) || "10:45"),
-      "reminder-minutes": meeting && meeting.reminder_minutes !== null ? String(meeting.reminder_minutes) : "15",
+      "reminder-minutes": meeting && meeting.reminder_minutes !== null ? String(meeting.reminder_minutes) : String(profileDefaults.reminder),
       "meeting-location": meeting ? (meeting.physical_location || "") : "",
       "meeting-url": meeting ? (meeting.online_url || "") : "",
       "meeting-agenda": meeting ? (meeting.agenda || "") : "",
@@ -424,8 +425,8 @@
       byId("profile-role").value = p.role_title || "";
       byId("profile-email").value = p.email || user.email || "";
       byId("profile-timezone").value = p.timezone || "Africa/Lagos";
-      byId("profile-reminder").value = String(p.default_reminder_minutes || 15);
-      byId("profile-duration").value = String(p.default_duration_minutes || 45);
+      profileDefaults.reminder = Number(p.default_reminder_minutes || 15);\n      profileDefaults.duration = Number(p.default_duration_minutes || 45);\n      byId("profile-reminder").value = String(profileDefaults.reminder);
+      byId("profile-duration").value = String(profileDefaults.duration);
       byId("profile-week-start").value = String(p.week_starts_on === 0 ? 0 : 1);
       byId("profile-browser-notifications").checked = !!p.browser_notifications_enabled;
       byId("profile-email-reminders").checked = !!p.email_reminders_enabled;
@@ -450,7 +451,7 @@
       email_reminders_enabled:byId("profile-email-reminders").checked
     };
     if(!payload.full_name){settingsNotice("Enter your name before saving.",true);return false;}
-    var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
+    profileDefaults.reminder=payload.default_reminder_minutes; profileDefaults.duration=payload.default_duration_minutes;\n    var btn=byId("settings-save");btn.disabled=true;text(btn,"Saving…");
     authorized("PATCH","/rest/v1/profiles?id=eq."+encodeURIComponent(user.id),payload,function(err,rows){
       if(!err&&(!rows||!rows.length)){
         authorized("POST","/rest/v1/profiles",payload,function(insertErr){
@@ -536,7 +537,7 @@
   byId("directory-status").onchange = renderDirectory;
   byId("directory-category").onchange = renderDirectory;
   byId("export-csv").onclick = function(){exportMeetings("csv");};
-  byId("export-json").onclick = function(){exportMeetings("json");};
+  byId("export-json").onclick = function(){exportMeetings("json");};\n  byId("export-ics").onclick = function(){exportMeetings("ics");};
   byId("settings-form").onsubmit = saveProfileSettings;
   byId("password-form").onsubmit = updatePassword;
 
