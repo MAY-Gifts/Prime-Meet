@@ -4,7 +4,7 @@ body { margin: 0; background: #f3f5f9; color: #172033; font-family: -apple-syste
 .page { max-width: 900px; margin: 0 auto; padding: 0 18px 40px; }
 .topbar { height: 66px; display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-align: center; -webkit-align-items: center; align-items: center; -webkit-box-pack: justify; -webkit-justify-content: space-between; justify-content: space-between; border-bottom: 1px solid #dce2eb; margin-bottom: 28px; }
 .brand { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-align: center; -webkit-align-items: center; align-items: center; font-weight: 700; font-size: 19px; letter-spacing: -.3px; }
-.brand-mark { width: 30px; height: 30px; line-height: 30px; text-align: center; background: #243b70; color: #fff; border-radius: 8px; margin-right: 9px; }
+.brand-logo { display: block; width: 36px; height: 36px; object-fit: contain; margin-right: 10px; border-radius: 9px; }
 .brand small { margin-left: 9px; font-size: 9px; letter-spacing: 1px; color: #68758b; }
 main { padding-bottom: 20px; }
 .panel { background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; padding: 22px; margin-bottom: 18px; box-shadow: 0 3px 12px rgba(20,35,65,.04); }
@@ -47,7 +47,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #9db5ed; border-c
   .page { max-width: 920px; padding: 0 26px 48px; }
   .topbar { height: 76px; margin-bottom: 32px; }
   .brand { font-size: 21px; }
-  .brand-mark { width: 36px; height: 36px; line-height: 36px; }
+  .brand-logo { width: 42px; height: 42px; }
   .panel { padding: 28px; border-radius: 15px; margin-bottom: 22px; }
   h1 { font-size: 32px; }
   h2 { font-size: 22px; margin-bottom: 20px; }
