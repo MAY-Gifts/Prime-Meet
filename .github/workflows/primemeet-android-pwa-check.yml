@@ -39,5 +39,27 @@ jobs:
           }
           EOF
 
-      - name: Validate PrimeMeet PWA
-        run: npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev
+      - name: Check production PWA endpoints
+        run: |
+          set -e
+          for path in / /manifest.webmanifest /pwa-192x192.png /pwa-512x512.png /pwa-maskable-512x512.png; do
+            status=$(curl -L -sS -o /dev/null -w "%{http_code}" "https://prime-meet.oghenetegaumunadi.workers.dev$path")
+            echo "$path -> HTTP $status"
+            test "$status" -ge 200
+            test "$status" -lt 400
+          done
+
+      - name: Validate PrimeMeet PWA with retry for PageSpeed rate limits
+        run: |
+          for attempt in 1 2 3; do
+            echo "Bubblewrap validation attempt $attempt of 3"
+            if npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Validation failed; waiting 60 seconds before retry."
+              sleep 60
+            fi
+          done
+          echo "Bubblewrap validation did not complete successfully after 3 attempts."
+          exit 1
