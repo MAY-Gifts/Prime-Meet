@@ -287,7 +287,7 @@
       "meeting-date": meeting ? meeting.meeting_date : ((defaults && defaults.date) || selectedDate || dateString(new Date())),
       "start-time": meeting ? String(meeting.start_time).slice(0,5) : ((defaults && defaults.start) || "10:00"),
       "end-time": meeting ? String(meeting.end_time).slice(0,5) : ((defaults && defaults.end) || "10:45"),
-      "reminder-minutes": meeting && meeting.reminder_minutes !== null ? String(meeting.reminder_minutes) : "",
+      "reminder-minutes": meeting && meeting.reminder_minutes !== null ? String(meeting.reminder_minutes) : "15",
       "meeting-location": meeting ? (meeting.physical_location || "") : "",
       "meeting-url": meeting ? (meeting.online_url || "") : "",
       "meeting-agenda": meeting ? (meeting.agenda || "") : "",
@@ -359,9 +359,17 @@
     return false;
   }
   function updateStatus(meeting, status) {
-    authorized("PATCH", "/rest/v1/meetings?id=eq." + encodeURIComponent(meeting.id) + "&user_id=eq." + encodeURIComponent(user.id), { status: status }, function (err) {
+    authorized("PATCH", "/rest/v1/meetings?id=eq." + encodeURIComponent(meeting.id) + "&user_id=eq." + encodeURIComponent(user.id), { status: status }, function (err, data) {
       if (err) notify("Unable to update meeting: " + err.message, true);
-      else { notify("Meeting marked " + status.toLowerCase() + ".", false); loadMeetings(); }
+      else {
+        var changed = data && data.length ? data[0] : null;
+        if (changed) reminderSync(changed, function (reminderErr) {
+          if (reminderErr) notify("Status updated, but reminder sync needs attention: " + reminderErr.message, true);
+          else notify("Meeting marked " + status.toLowerCase() + ".", false);
+          loadMeetings();
+        });
+        else { notify("Meeting marked " + status.toLowerCase() + ".", false); loadMeetings(); }
+      }
     });
   }
   function deleteMeeting() {
