@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android/primemeet-twa
+      - android/primemeet-native-polish
     paths:
       - "twa-manifest.json"
       - ".github/workflows/primemeet-android-apk.yml"
