@@ -1,0 +1,87 @@
+name: Build PrimeMeet Android test APK
+
+on:
+  push:
+    branches:
+      - android/primemeet-twa
+      - android/primemeet-native-polish
+    paths:
+      - "twa-manifest.json"
+      - "src/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/primemeet-android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Generate and compile PrimeMeet Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Android packaging branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install PrimeMeet web dependencies
+        run: npm install --no-package-lock --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build PrimeMeet web application
+        run: npm run build
+
+      - name: Configure Bubblewrap
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+
+      - name: Generate isolated Android project
+        run: |
+          npx --yes @bubblewrap/cli@latest update \
+            --skipVersionUpgrade \
+            --directory=android-release/project \
+            --manifest=./twa-manifest.json
+
+      - name: Build debug APK
+        working-directory: android-release/project
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK
+        run: |
+          set -e
+          APK="android-release/project/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
+          echo "PrimeMeet debug APK compiled successfully."
+
+      - name: Upload installable test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: primemeet-android-debug-apk
+          path: android-release/project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

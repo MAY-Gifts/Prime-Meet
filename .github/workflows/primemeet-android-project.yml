@@ -1,0 +1,66 @@
+name: Generate PrimeMeet Android project
+
+on:
+  push:
+    branches:
+      - android/primemeet-twa
+    paths:
+      - "twa-manifest.json"
+      - ".github/workflows/primemeet-android-project.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-android-project:
+    name: Generate isolated Trusted Web Activity project
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Android packaging branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure Bubblewrap
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "/opt/android-sdk"
+          }
+          EOF
+
+      - name: Generate Android project from existing TWA manifest
+        run: |
+          npx --yes @bubblewrap/cli@latest update \
+            --skipVersionUpgrade \
+            --directory=android-release/project \
+            --manifest=./twa-manifest.json
+
+      - name: Verify generated Android project
+        run: |
+          set -e
+          test -f android-release/project/gradlew
+          test -f android-release/project/app/build.gradle
+          test -f android-release/project/app/src/main/AndroidManifest.xml
+          echo "Android project structure generated successfully."
+          find android-release/project -maxdepth 3 -type f | sort | head -80
+
+      - name: Upload generated Android project
+        uses: actions/upload-artifact@v4
+        with:
+          name: primemeet-android-project
+          path: android-release/project/
+          if-no-files-found: error
+          retention-days: 14

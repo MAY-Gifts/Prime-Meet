@@ -329,3 +329,454 @@
     padding: 1px 4px;
   }
 }
+
+
+/* --------------------------------------------------------------------------
+   PrimeMeet Android Edition
+   A separate warm, editorial mobile experience for the Trusted Web Activity.
+   The standard website keeps its original visual system.
+   -------------------------------------------------------------------------- */
+html.android-app {
+  --pm-app-bg: #f3f1e9;
+  --pm-app-surface: #fffefa;
+  --pm-app-ink: #1c2b24;
+  --pm-app-muted: #718078;
+  --pm-app-accent: #245d49;
+  --pm-app-accent-strong: #194b3a;
+  --pm-app-accent-soft: #e6efe8;
+  --pm-app-border: #e5e5dc;
+  color-scheme: light;
+}
+
+html.android-app body {
+  min-height: 100dvh;
+  background: var(--pm-app-bg);
+  background-image:
+    radial-gradient(ellipse at 92% 0%, rgba(202, 218, 187, 0.32), transparent 38%),
+    linear-gradient(180deg, #f7f5ef 0%, var(--pm-app-bg) 52%, #eeeee5 100%);
+  background-attachment: scroll;
+  color: var(--pm-app-ink);
+  overscroll-behavior-y: contain;
+}
+
+.android-app .glass-panel {
+  background: var(--pm-app-surface);
+  border: 1px solid var(--pm-app-border);
+  box-shadow: 0 10px 28px rgba(36, 55, 43, 0.055), 0 1px 2px rgba(36, 55, 43, 0.035);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.android-app .glass-header {
+  background: rgba(248, 247, 241, 0.94);
+  border-color: rgba(220, 222, 211, 0.9);
+  box-shadow: 0 4px 18px rgba(36, 55, 43, 0.035);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+}
+
+.android-app .glass-sidebar {
+  background: #f8f7f1;
+  border-color: var(--pm-app-border);
+}
+
+.android-app main {
+  padding-top: 1.35rem;
+  padding-bottom: calc(7.5rem + env(safe-area-inset-bottom));
+}
+
+.android-app header.glass-header {
+  height: calc(3.8rem + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: 1.1rem;
+  padding-right: 1.1rem;
+}
+
+.android-app header button[aria-label="Open navigation menu"] {
+  display: none;
+}
+
+.android-app header h1 {
+  color: var(--pm-app-ink);
+  font-size: 1rem;
+  letter-spacing: -0.025em;
+}
+
+.android-app header button[aria-label="Switch to dark theme"],
+.android-app header button[aria-label="Switch to light theme"],
+.android-app header button[aria-label="Search meetings"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pm-app-muted);
+}
+
+.android-app header button[aria-label="Switch to dark theme"]:active,
+.android-app header button[aria-label="Switch to light theme"]:active,
+.android-app header button[aria-label="Search meetings"]:active {
+  background: var(--pm-app-accent-soft);
+}
+
+.android-app header button:has(svg.lucide-plus) {
+  min-height: 2.65rem;
+  border-radius: 999px;
+  background: var(--pm-app-accent);
+  padding-inline: 1rem;
+  box-shadow: 0 5px 12px rgba(36, 93, 73, 0.18);
+}
+
+.android-app header button:has(svg.lucide-plus):active {
+  background: var(--pm-app-accent-strong);
+  transform: scale(0.97);
+}
+
+.android-app nav[aria-label="Mobile navigation"] {
+  right: 0.8rem;
+  bottom: calc(0.55rem + env(safe-area-inset-bottom));
+  left: 0.8rem;
+  min-height: 4.35rem;
+  justify-content: space-around;
+  gap: 0.25rem;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid rgba(221, 224, 213, 0.95);
+  border-radius: 1.55rem;
+  background: rgba(255, 254, 250, 0.96);
+  box-shadow: 0 12px 34px rgba(28, 43, 36, 0.14), 0 2px 7px rgba(28, 43, 36, 0.06);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+
+.android-app nav[aria-label="Mobile navigation"] a {
+  min-width: 0;
+  min-height: 3.35rem;
+  flex: 1;
+  gap: 0.25rem;
+  border-radius: 1.05rem;
+  color: #87928b;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+
+.android-app nav[aria-label="Mobile navigation"] a[aria-current="page"] {
+  background: var(--pm-app-accent);
+  color: #fffefa;
+  box-shadow: 0 4px 12px rgba(36, 93, 73, 0.2);
+}
+
+.android-app nav[aria-label="Mobile navigation"] a:active {
+  transform: scale(0.95);
+}
+
+.android-app nav[aria-label="Mobile navigation"] a svg {
+  width: 1.12rem;
+  height: 1.12rem;
+  stroke-width: 1.9;
+}
+
+.android-app .pm-animate-in {
+  animation: pm-app-enter 360ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.android-app .pm-animate-in > section:first-child {
+  border-color: transparent;
+  padding-bottom: 0.5rem;
+}
+
+.android-app .pm-animate-in > section:first-child > div:first-child > p:first-child {
+  color: var(--pm-app-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.android-app .pm-animate-in > section:first-child h2 {
+  color: var(--pm-app-ink);
+  font-size: clamp(1.7rem, 7vw, 2.15rem);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.12;
+}
+
+.android-app .pm-animate-in > section:first-child p:last-child {
+  max-width: 29rem;
+  color: #748078;
+  line-height: 1.65;
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div {
+  min-height: 7.25rem;
+  border-radius: 1.25rem;
+  padding: 1rem;
+  box-shadow: 0 7px 18px rgba(36, 55, 43, 0.045);
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child {
+  border-color: #245d49;
+  background: linear-gradient(145deg, #2d6b54 0%, #1e4f3e 100%);
+  box-shadow: 0 10px 22px rgba(36, 93, 73, 0.2);
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p,
+.android-app [aria-label="Meeting summary metrics"] > div:first-child svg {
+  color: rgba(255, 254, 250, 0.78);
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p.font-mono {
+  color: #fffefa;
+  font-size: 2rem;
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:not(:first-child) p.font-mono {
+  color: var(--pm-app-ink);
+}
+
+.android-app .pm-animate-in .glass-panel {
+  border-radius: 1.35rem;
+}
+
+.android-app .pm-animate-in section.glass-panel > div:first-child {
+  border-color: var(--pm-app-border);
+}
+
+.android-app .pm-animate-in button,
+.android-app .pm-animate-in a,
+.android-app header button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.android-app .pm-animate-in button:active,
+.android-app .pm-animate-in a:active {
+  transform: scale(0.985);
+}
+
+.android-app .pm-calendar-wrapper {
+  border-radius: 1.25rem;
+  padding: 0.55rem;
+}
+
+.android-app input,
+.android-app select,
+.android-app textarea {
+  min-height: 3rem;
+  border-color: #dfe3d9;
+  border-radius: 0.9rem;
+  background-color: #fffefa;
+  color: var(--pm-app-ink);
+}
+
+.android-app input:focus,
+.android-app select:focus,
+.android-app textarea:focus {
+  border-color: var(--pm-app-accent);
+  box-shadow: 0 0 0 3px rgba(36, 93, 73, 0.1);
+}
+
+.android-app .glass-modal {
+  border-radius: 1.5rem;
+  background: #fffefa;
+  border-color: var(--pm-app-border);
+  box-shadow: 0 24px 70px rgba(22, 37, 29, 0.2);
+}
+
+.android-app .card-hover-lift:hover {
+  transform: translateY(-1px);
+}
+
+.android-app .text-indigo-600,
+.android-app .text-indigo-700,
+.android-app .dark\:text-indigo-400 {
+  color: var(--pm-app-accent);
+}
+
+.android-app .bg-indigo-600,
+.android-app .dark\:bg-indigo-600 {
+  background-color: var(--pm-app-accent);
+}
+
+.android-app .border-indigo-200,
+.android-app .border-indigo-300 {
+  border-color: #c8d9cb;
+}
+
+.android-app .text-slate-900 {
+  color: var(--pm-app-ink);
+}
+
+.android-app .text-slate-600,
+.android-app .text-slate-500 {
+  color: var(--pm-app-muted);
+}
+
+.android-app .border-slate-200,
+.android-app .border-slate-200\/80 {
+  border-color: var(--pm-app-border);
+}
+
+.android-app.dark {
+  --pm-app-bg: #17221d;
+  --pm-app-surface: #202e26;
+  --pm-app-ink: #f1f2e9;
+  --pm-app-muted: #a7b5aa;
+  --pm-app-accent: #8fc5a3;
+  --pm-app-accent-strong: #a6d5b5;
+  --pm-app-accent-soft: #2c4335;
+  --pm-app-border: #35473b;
+  color-scheme: dark;
+}
+
+.android-app.dark body {
+  background: #17221d;
+  background-image: radial-gradient(ellipse at 92% 0%, rgba(70, 112, 82, 0.18), transparent 42%);
+  color: var(--pm-app-ink);
+}
+
+.android-app.dark .glass-header,
+.android-app.dark nav[aria-label="Mobile navigation"] {
+  background: rgba(31, 46, 37, 0.96);
+  border-color: #35473b;
+}
+
+.android-app.dark .glass-panel,
+.android-app.dark .glass-modal {
+  background: var(--pm-app-surface);
+  border-color: var(--pm-app-border);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child {
+  background: linear-gradient(145deg, #376b50 0%, #254b39 100%);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:not(:first-child) p.font-mono {
+  color: var(--pm-app-ink);
+}
+
+.android-app.dark .text-slate-900,
+.android-app.dark .text-white {
+  color: var(--pm-app-ink);
+}
+
+.android-app.dark .text-slate-600,
+.android-app.dark .text-slate-500 {
+  color: var(--pm-app-muted);
+}
+
+.android-app.dark input,
+.android-app.dark select,
+.android-app.dark textarea {
+  background: #1a2920;
+  border-color: #405447;
+  color: var(--pm-app-ink);
+}
+
+@keyframes pm-app-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 640px) {
+  .android-app main {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .android-app .pm-animate-in {
+    gap: 1.15rem;
+  }
+
+  .android-app [aria-label="Meeting summary metrics"] {
+    gap: 0.65rem;
+  }
+
+  .android-app [aria-label="Meeting summary metrics"] > div {
+    min-height: 6.8rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .android-app .pm-animate-in {
+    animation: none;
+  }
+}
+
+
+/* Android home screen: editorial welcome panel and focused primary action. */
+.android-app .pm-animate-in > section:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  border: 0;
+  border-radius: 1.55rem;
+  background: linear-gradient(135deg, #2e6b53 0%, #1e4e3c 100%);
+  padding: 1.35rem;
+  box-shadow: 0 14px 28px rgba(31, 82, 61, 0.18);
+}
+
+.android-app .pm-animate-in > section:first-child > div:first-child > p:first-child {
+  color: rgba(255, 254, 250, 0.72);
+}
+
+.android-app .pm-animate-in > section:first-child h2 {
+  color: #fffefa;
+  font-size: clamp(1.8rem, 8vw, 2.25rem);
+}
+
+.android-app .pm-animate-in > section:first-child > div:first-child > p:last-child {
+  color: rgba(255, 254, 250, 0.78);
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] {
+  width: 100%;
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] a {
+  display: none;
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] button {
+  min-height: 2.9rem;
+  width: 100%;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: #e2edc5;
+  color: #244b39;
+  box-shadow: 0 5px 14px rgba(12, 34, 23, 0.12);
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] button svg {
+  color: #315d42;
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child {
+  border-color: #d5e2d3;
+  background: linear-gradient(145deg, #e0ecdc 0%, #f0f3e9 100%);
+  box-shadow: 0 7px 18px rgba(36, 55, 43, 0.05);
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p,
+.android-app [aria-label="Meeting summary metrics"] > div:first-child svg,
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p.font-mono {
+  color: #28523e;
+}
+
+.android-app.dark .pm-animate-in > section:first-child {
+  background: linear-gradient(135deg, #315f49 0%, #1f4332 100%);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child {
+  border-color: #48634e;
+  background: linear-gradient(145deg, #2b4534 0%, #314d3a 100%);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child p,
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child svg,
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child p.font-mono {
+  color: #e8f0df;
+}

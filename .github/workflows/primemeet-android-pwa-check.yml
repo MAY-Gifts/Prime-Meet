@@ -1,0 +1,66 @@
+name: PrimeMeet Android PWA validation
+
+on:
+  push:
+    branches:
+      - android/primemeet-twa
+      - android/primemeet-native-polish
+    paths:
+      - "twa-manifest.json"
+      - "android-release/**"
+      - ".github/workflows/primemeet-android-pwa-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pwa:
+    name: Validate production PWA for Trusted Web Activity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Bubblewrap without interactive setup
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "/opt/android-sdk"
+          }
+          EOF
+
+      - name: Check production PWA endpoints
+        run: |
+          set -e
+          for path in / /manifest.webmanifest /pwa-192x192.png /pwa-512x512.png /pwa-maskable-512x512.png; do
+            status=$(curl -L -sS -o /dev/null -w "%{http_code}" "https://prime-meet.oghenetegaumunadi.workers.dev$path")
+            echo "$path -> HTTP $status"
+            test "$status" -ge 200
+            test "$status" -lt 400
+          done
+
+      - name: Validate PrimeMeet PWA with retry for PageSpeed rate limits
+        run: |
+          for attempt in 1 2 3; do
+            echo "Bubblewrap validation attempt $attempt of 3"
+            if npx --yes @bubblewrap/cli@latest validate --url=https://prime-meet.oghenetegaumunadi.workers.dev; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Validation failed; waiting 60 seconds before retry."
+              sleep 60
+            fi
+          done
+          echo "Bubblewrap validation did not complete successfully after 3 attempts."
+          exit 1
