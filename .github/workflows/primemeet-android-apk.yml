@@ -7,6 +7,9 @@ on:
       - android/primemeet-native-polish
     paths:
       - "twa-manifest.json"
+      - "src/**"
+      - "package.json"
+      - "bun.lock"
       - ".github/workflows/primemeet-android-apk.yml"
   workflow_dispatch:
 
