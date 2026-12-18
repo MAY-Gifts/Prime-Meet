@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.koastatech.primemeet",
+      "sha256_cert_fingerprints": [
+        "32:55:09:D0:D7:9A:F7:81:DD:57:CA:77:57:9A:94:D2:38:BC:58:D9:E2:81:5E:3F:7B:42:23:D0:88:3B:78:F2"
+      ]
+    }
+  }
+]
