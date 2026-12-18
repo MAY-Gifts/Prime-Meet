@@ -42,7 +42,7 @@ jobs:
           node-version: 22
 
       - name: Install PrimeMeet web dependencies
-        run: npm install --no-package-lock --legacy-peer-deps
+        run: npm install --no-package-lock --legacy-peer-deps --no-audit --no-fund
 
       - name: Type-check PrimeMeet application
         run: npm run lint
