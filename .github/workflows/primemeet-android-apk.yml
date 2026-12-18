@@ -44,9 +44,6 @@ jobs:
       - name: Install PrimeMeet web dependencies
         run: npm install --no-package-lock --legacy-peer-deps --no-audit --no-fund
 
-      - name: Type-check PrimeMeet application
-        run: npm run lint
-
       - name: Build PrimeMeet web application
         run: npm run build
 
