@@ -704,3 +704,79 @@ html.android-app body {
     animation: none;
   }
 }
+
+
+/* Android home screen: editorial welcome panel and focused primary action. */
+.android-app .pm-animate-in > section:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  border: 0;
+  border-radius: 1.55rem;
+  background: linear-gradient(135deg, #2e6b53 0%, #1e4e3c 100%);
+  padding: 1.35rem;
+  box-shadow: 0 14px 28px rgba(31, 82, 61, 0.18);
+}
+
+.android-app .pm-animate-in > section:first-child > div:first-child > p:first-child {
+  color: rgba(255, 254, 250, 0.72);
+}
+
+.android-app .pm-animate-in > section:first-child h2 {
+  color: #fffefa;
+  font-size: clamp(1.8rem, 8vw, 2.25rem);
+}
+
+.android-app .pm-animate-in > section:first-child > div:first-child > p:last-child {
+  color: rgba(255, 254, 250, 0.78);
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] {
+  width: 100%;
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] a {
+  display: none;
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] button {
+  min-height: 2.9rem;
+  width: 100%;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: #e2edc5;
+  color: #244b39;
+  box-shadow: 0 5px 14px rgba(12, 34, 23, 0.12);
+}
+
+.android-app .pm-animate-in > section:first-child [aria-label="Quick actions"] button svg {
+  color: #315d42;
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child {
+  border-color: #d5e2d3;
+  background: linear-gradient(145deg, #e0ecdc 0%, #f0f3e9 100%);
+  box-shadow: 0 7px 18px rgba(36, 55, 43, 0.05);
+}
+
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p,
+.android-app [aria-label="Meeting summary metrics"] > div:first-child svg,
+.android-app [aria-label="Meeting summary metrics"] > div:first-child p.font-mono {
+  color: #28523e;
+}
+
+.android-app.dark .pm-animate-in > section:first-child {
+  background: linear-gradient(135deg, #315f49 0%, #1f4332 100%);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child {
+  border-color: #48634e;
+  background: linear-gradient(145deg, #2b4534 0%, #314d3a 100%);
+}
+
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child p,
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child svg,
+.android-app.dark [aria-label="Meeting summary metrics"] > div:first-child p.font-mono {
+  color: #e8f0df;
+}
