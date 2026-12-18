@@ -48,10 +48,14 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          test -n "$ANDROID_KEYSTORE_BASE64"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing or unavailable to this workflow. Add it under repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
           mkdir -p android-release
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android-release/primemeet-release.keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android-release/primemeet-release.keystore
           test -s android-release/primemeet-release.keystore
+          echo "Private Android signing key restored successfully."
 
       - name: Configure Bubblewrap
         run: |
