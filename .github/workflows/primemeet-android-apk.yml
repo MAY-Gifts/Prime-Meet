@@ -38,6 +38,15 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install PrimeMeet web dependencies
+        run: npm install --no-package-lock
+
+      - name: Type-check PrimeMeet application
+        run: npm run lint
+
+      - name: Build PrimeMeet web application
+        run: npm run build
+
       - name: Configure Bubblewrap
         run: |
           mkdir -p "$HOME/.bubblewrap"
